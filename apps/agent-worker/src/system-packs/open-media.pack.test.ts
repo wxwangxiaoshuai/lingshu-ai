@@ -68,6 +68,16 @@ function makeDeps(overrides?: {
       frozenPoints: 0,
       totalPoints: overrides?.availablePoints ?? 1000,
     }),
+    getSpendableSummary: vi.fn().mockResolvedValue({
+      tenantId: mockCtx.tenantId,
+      status: 'ACTIVE',
+      availablePoints: overrides?.availablePoints ?? 1000,
+      spendableNetAvailablePoints: overrides?.availablePoints ?? 1000,
+      totalNetAvailablePoints: overrides?.availablePoints ?? 1000,
+      hasRefundPausedBuckets: false,
+      heldPoints: 0,
+      overdraftPoints: 0,
+    }),
   } as unknown as CreditQueryPort;
 
   const complianceGuard = {

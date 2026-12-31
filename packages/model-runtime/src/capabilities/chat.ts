@@ -131,13 +131,23 @@ export function createChatCapability(deps: PipelineDeps, executor: ProtocolExecu
             },
           ];
 
-          const second = await executor.generateText({
-            provider: candidate.provider,
-            providerModelId: candidate.providerModelId,
-            messages: repairPrompt,
-            params: candidate.mergedParams,
-            signal: attemptSignal,
-          });
+          let second;
+          try {
+            second = await executor.generateText({
+              provider: candidate.provider,
+              providerModelId: candidate.providerModelId,
+              messages: repairPrompt,
+              params: candidate.mergedParams,
+              signal: attemptSignal,
+            });
+          } catch (secondErr) {
+            // 第 2 步瞬态异常时保留并上报第 1 步已消耗的 Token，防止误判零消耗免费释放或重复切备
+            throw new StructuredOutputRepairError({
+              reason: `L3 纠错二次调用异常：${secondErr instanceof Error ? secondErr.message : String(secondErr)}`,
+              outputChars: first.text.length,
+              accumulatedUsage: first.usage,
+            });
+          }
 
           const totalUsage = addTokenUsage(first.usage, second.usage);
           const totalChars = first.text.length + second.text.length;

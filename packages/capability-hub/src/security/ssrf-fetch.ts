@@ -1,4 +1,5 @@
 import { lookup as dnsLookup } from 'node:dns/promises';
+import type { LookupAddress } from 'node:dns';
 import http from 'node:http';
 import https from 'node:https';
 import type { LookupFunction } from 'node:net';
@@ -11,12 +12,19 @@ export interface SsrfSafeFetchOptions {
   readonly allowLocalhostDev: boolean;
   readonly maxRedirects?: number;
   readonly defaultTimeoutMs?: number;
+  /** 可选自定义 DNS lookup（供单测注入，默认使用 node:dns/promises） */
+  readonly dnsLookupImpl?: (hostname: string) => Promise<readonly LookupAddress[]>;
 }
 
-/** 构造在 TCP 建连瞬间校验全部 A/AAAA 记录的防 DNS Rebinding lookup 函数 */
-function createSafeLookup(allowLocalhostDev: boolean): LookupFunction {
-  return (hostname, _options, callback) => {
-    dnsLookup(hostname, { all: true })
+/** 构造在 TCP 建连瞬间校验全部 A/AAAA 记录的防 DNS Rebinding lookup 函数（完整兼容 Node 20+/24 autoSelectFamily options.all） */
+export function createSafeLookup(
+  allowLocalhostDev: boolean,
+  dnsLookupImpl?: (hostname: string) => Promise<readonly LookupAddress[]>,
+): LookupFunction {
+  const resolveDns = dnsLookupImpl ?? ((host: string) => dnsLookup(host, { all: true }));
+  return (hostname, options, callback) => {
+    const returnAll = typeof options === 'object' && options !== null && options.all === true;
+    resolveDns(hostname)
       .then((records) => {
         if (records.length === 0) {
           throw AppError.of({
@@ -28,10 +36,24 @@ function createSafeLookup(allowLocalhostDev: boolean): LookupFunction {
         for (const rec of records) {
           assertSafeRemoteIp(rec.address, allowLocalhostDev);
         }
+        if (returnAll) {
+          (callback as (err: NodeJS.ErrnoException | null, addresses: LookupAddress[]) => void)(
+            null,
+            records.map((r) => ({ address: r.address, family: r.family })),
+          );
+          return;
+        }
         const first = records[0]!;
         callback(null, first.address, first.family);
       })
       .catch((err) => {
+        if (returnAll) {
+          (callback as (err: NodeJS.ErrnoException | null, addresses: LookupAddress[]) => void)(
+            err as NodeJS.ErrnoException,
+            [],
+          );
+          return;
+        }
         callback(err as NodeJS.ErrnoException, '', 4);
       });
   };
@@ -142,7 +164,7 @@ function sendSingleHopRequest(
 export function createSsrfSafeFetch(opts: SsrfSafeFetchOptions): typeof fetch {
   const maxRedirects = opts.maxRedirects ?? 3;
   const defaultTimeoutMs = opts.defaultTimeoutMs ?? 15_000;
-  const safeLookup = createSafeLookup(opts.allowLocalhostDev);
+  const safeLookup = createSafeLookup(opts.allowLocalhostDev, opts.dnsLookupImpl);
 
   return async function ssrfSafeFetch(input: string | URL | Request, init?: RequestInit): Promise<Response> {
     let currentUrl =
@@ -156,7 +178,9 @@ export function createSsrfSafeFetch(opts: SsrfSafeFetchOptions): typeof fetch {
       headers: input instanceof Request ? input.headers : undefined,
       ...init,
     };
-    let bodyBuffer = await serializeBody(currentInit.body);
+    let bodyBuffer = await serializeBody(
+      currentInit.body !== undefined ? currentInit.body : input instanceof Request ? input.body : undefined,
+    );
 
     for (let hop = 0; hop <= maxRedirects; hop += 1) {
       const parsedUrl = assertSafeRemoteUrl(currentUrl, opts.allowLocalhostDev);
@@ -168,16 +192,28 @@ export function createSsrfSafeFetch(opts: SsrfSafeFetchOptions): typeof fetch {
         // 丢弃 3xx 响应体，避免句柄泄漏
         await res.body?.cancel().catch(() => undefined);
         const nextUrl = new URL(location, currentUrl).toString();
-        // P2-1：跨 origin 重定向自动剥离敏感认证头，防止凭证泄露给第三方域名
+        // P2-1：跨 origin 重定向自动剥离所有敏感认证头与非安全自定义认证头，防止凭证泄露给第三方域名
         if (new URL(nextUrl).origin !== parsedUrl.origin && currentInit.headers) {
           const sanitized = new Headers(currentInit.headers);
-          sanitized.delete('authorization');
-          sanitized.delete('cookie');
-          sanitized.delete('x-api-key');
+          for (const key of Array.from(sanitized.keys())) {
+            const lower = key.toLowerCase();
+            if (
+              lower === 'authorization' ||
+              lower === 'cookie' ||
+              lower === 'x-api-key' ||
+              lower.includes('token') ||
+              lower.includes('secret') ||
+              lower.includes('api-key') ||
+              lower.includes('apikey')
+            ) {
+              sanitized.delete(key);
+            }
+          }
           currentInit = { ...currentInit, headers: sanitized };
         }
-        // HTTP 303 重定向按规范转为 GET 并清空请求体
-        if (res.status === 303) {
+        // HTTP 301/302/303 重定向按规范将 POST 转为 GET 并清空请求体
+        const methodUpper = (currentInit.method ?? 'GET').toUpperCase();
+        if (res.status === 303 || ((res.status === 301 || res.status === 302) && methodUpper === 'POST')) {
           currentInit = { ...currentInit, method: 'GET', body: undefined };
           bodyBuffer = undefined;
         }

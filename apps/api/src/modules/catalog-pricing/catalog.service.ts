@@ -58,8 +58,11 @@ export function createCatalogService(deps: CatalogServiceDeps) {
   async function loadAllActiveSkusCached(): Promise<CatalogSkuEntity[]> {
     const cached = await deps.cache.getActiveSkus();
     if (cached) return cached;
+    const expectedVersion = deps.cache.getActiveSkusVersion
+      ? await deps.cache.getActiveSkusVersion()
+      : undefined;
     const list = await deps.store.listActiveSkus();
-    await deps.cache.setActiveSkus(list);
+    await deps.cache.setActiveSkus(list, expectedVersion);
     return list;
   }
 

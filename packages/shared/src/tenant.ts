@@ -85,11 +85,19 @@ export const RedisKeys = {
   catalogActiveList(): string {
     return 'ls:sys:catalog:active_list';
   },
+  /** 商品目录活跃列表单调版本号（ls:sys:catalog:active_list:ver） */
+  catalogActiveListVersion(): string {
+    return 'ls:sys:catalog:active_list:ver';
+  },
   pricingMeter(meterKey: string): string {
     return `ls:sys:pricing:meter:${meterKey}`;
   },
   pricingActiveList(): string {
     return 'ls:sys:pricing:active_list';
+  },
+  /** 计价规则活跃列表单调版本号（ls:sys:pricing:active_list:ver） */
+  pricingActiveListVersion(): string {
+    return 'ls:sys:pricing:active_list:ver';
   },
   /** 平台级合规词库与进化替换词全局版本号（ls:sys:compliance:dict_ver） */
   compliancePlatformDictVersion(): string {

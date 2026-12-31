@@ -123,13 +123,15 @@ export interface CatalogPricingCachePort {
   getSku(skuCode: string): Promise<CatalogSkuEntity | null>;
   setSku(skuCode: string, entity: CatalogSkuEntity): Promise<void>;
   getActiveSkus(): Promise<CatalogSkuEntity[] | null>;
-  setActiveSkus(list: readonly CatalogSkuEntity[]): Promise<void>;
+  getActiveSkusVersion?(): Promise<number>;
+  setActiveSkus(list: readonly CatalogSkuEntity[], expectedVersion?: number): Promise<void>;
   invalidateSku(skuCode: string): Promise<void>;
 
   getMeter(meterKey: string): Promise<PricingMeterEntity | null>;
   setMeter(meterKey: string, entity: PricingMeterEntity): Promise<void>;
   getActiveMeters(): Promise<PricingMeterEntity[] | null>;
-  setActiveMeters(list: readonly PricingMeterEntity[]): Promise<void>;
+  getActiveMetersVersion?(): Promise<number>;
+  setActiveMeters(list: readonly PricingMeterEntity[], expectedVersion?: number): Promise<void>;
   invalidateMeter(meterKey: string): Promise<void>;
   getStats?(): CacheLifecycleStats;
 }

@@ -66,6 +66,12 @@ import { executeHttpBridgeTool } from '../adapters/http-bridge.adapter.js';
 import { callMcpTool, discoverMcpTools } from '../adapters/mcp-client.adapter.js';
 import type { ResilienceExecutor } from '../adapters/resilience-executor.js';
 import type { CredentialVaultService } from './credential-vault.service.js';
+import {
+  assertSandboxRunAllowed,
+  prepareAuthConfigForStorage,
+  resolveConnectorCircuitTenantId,
+  sanitizeAuthConfigForDto,
+} from './connector-sandbox.helpers.js';
 
 import { isConnectorAllowedByPolicy } from './runtime-bridge.service.js';
 
@@ -212,7 +218,7 @@ function toConnectorDto(
       : row.endpointConfig,
     authScope: row.authScope,
     authType: row.authType,
-    authConfig: row.authConfig,
+    authConfig: sanitizeAuthConfigForDto(row.authConfig),
     status: row.status,
     toolsSnapshot: opts?.redactTenantUrls
       ? redactToolsSnapshotForViewer(row.toolsSnapshot)
@@ -711,7 +717,11 @@ export function createConnectorService(deps: ConnectorServiceDeps) {
           endpointConfig: params.endpointConfig,
           authScope: params.authScope,
           authType: params.authType,
-          authConfig: params.authConfig ?? {},
+          authConfig: prepareAuthConfigForStorage(params.authConfig, {
+            storageTenantId,
+            connectorId,
+            credentialVault: deps.credentialVault,
+          }),
           status: params.initialStatus,
           toolsSnapshot,
           toolsSyncedAt: toolsSnapshot.length > 0 ? new Date() : null,
@@ -775,10 +785,20 @@ export function createConnectorService(deps: ConnectorServiceDeps) {
           });
         }
       }
-      const nextParams =
-        normalizedToolsSnapshot !== undefined
-          ? { ...params, toolsSnapshot: normalizedToolsSnapshot }
-          : params;
+      const nextAuthConfig =
+        params.authConfig !== undefined
+          ? prepareAuthConfigForStorage(params.authConfig, {
+              existingAuthConfig: row.authConfig,
+              storageTenantId,
+              connectorId,
+              credentialVault: deps.credentialVault,
+            })
+          : undefined;
+      const nextParams = {
+        ...params,
+        ...(normalizedToolsSnapshot !== undefined ? { toolsSnapshot: normalizedToolsSnapshot } : {}),
+        ...(nextAuthConfig !== undefined ? { authConfig: nextAuthConfig } : {}),
+      };
 
       const expireReason =
         params.status === 'SUSPENDED_BY_PLATFORM' ? '连接器已被平台紧急下线' : '连接器已停用';
@@ -1119,6 +1139,19 @@ export function createConnectorService(deps: ConnectorServiceDeps) {
           message: `连接器下未找到工具 ${input.rawToolName}`,
         });
       }
+      const install =
+        ctx.tenantId !== PLATFORM_TENANT_ID && row.ownerScope === 'PLATFORM'
+          ? await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+              capabilityConnectorRepository.findInstallation(tx, ctx.tenantId, connectorId, 'TENANT'),
+            )
+          : undefined;
+      assertSandboxRunAllowed({
+        ctx,
+        row,
+        install: install ?? undefined,
+        snap,
+        dryRun: Boolean(input.dryRun),
+      });
       const startedAt = Date.now();
       const isBillableOfficialTool =
         ctx.tenantId !== PLATFORM_TENANT_ID &&
@@ -1181,17 +1214,31 @@ export function createConnectorService(deps: ConnectorServiceDeps) {
         };
       }
 
-      // 商家端真实试跑官方付费工具：逾额预校验最前置（严禁先外调或弹窗再报余额不足）
+      // 商家端真实试跑官方付费工具：逾额预校验最前置（严禁先外调或弹窗再报余额不足，统一走 getSpendableSummary 净额口径）
       if (isBillableOfficialTool && estimatedPoints > 0 && deps.creditQueryPort) {
-        let summary;
+        let spendable;
         try {
-          summary = await deps.creditQueryPort.getAccountSummary(ctx);
+          spendable = await deps.creditQueryPort.getSpendableSummary(ctx);
         } catch (err) {
           if (err instanceof AppError) throw err;
           throw AppError.internal();
         }
-        const availablePoints = summary.signedNetAvailablePoints;
+        if (spendable.status !== 'ACTIVE') {
+          throw AppError.of({
+            code: 'CREDIT_ACCOUNT_FROZEN',
+            httpStatus: 403,
+            message: '当前积分账户已冻结，无法执行付费试跑',
+          });
+        }
+        const availablePoints = spendable.spendableNetAvailablePoints;
         if (estimatedPoints > availablePoints) {
+          if (spendable.hasRefundPausedBuckets && spendable.totalNetAvailablePoints >= estimatedPoints) {
+            throw AppError.of({
+              code: 'SUBSCRIPTION_REFUND_BLOCKED',
+              httpStatus: 409,
+              message: '当前订阅正在退款处理中，暂不可消耗积分',
+            });
+          }
           throw AppError.of({
             code: 'BILLING_INSUFFICIENT_CREDITS',
             httpStatus: 402,
@@ -1228,7 +1275,7 @@ export function createConnectorService(deps: ConnectorServiceDeps) {
 
       try {
         const execRes = await deps.resilienceExecutor.execute({
-          tenantId: ctx.tenantId,
+          tenantId: resolveConnectorCircuitTenantId(row, ctx.tenantId),
           connectorId,
           timeoutMs: snap.httpSpec?.timeoutMs,
           fn: async (signal) => {

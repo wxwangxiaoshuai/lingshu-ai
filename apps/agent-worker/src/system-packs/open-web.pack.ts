@@ -155,7 +155,7 @@ export function createOpenWebPack(deps: CreateOpenWebPackDeps): SystemCapability
         meterKey: 'tool.web_search.bocha',
         maxCallsPerTurn: OPEN_WEB_MAX_SEARCH_PER_TURN,
         timeoutMs: 9_000,
-        async execute(_ctx, args, signal, execCtx): Promise<ToolA2uiResultMarker<string>> {
+        async execute(_ctx, args, signal, execCtx): Promise<ToolA2uiResultMarker<string | { readonly ok: false; readonly message: string }>> {
           try {
             const { items } = await deps.searchProvider.search({
               query: args.query,
@@ -186,7 +186,11 @@ export function createOpenWebPack(deps: CreateOpenWebPackDeps): SystemCapability
                   });
             return {
               __a2uiSurfaces: [surface],
-              data: '联网搜索服务暂时不可用，请先基于已有知识谨慎作答并说明未能完成最新联网核查。',
+              // 显式返回 ok: false 以便 ToolPlane 命中 freeOnFailure 释放预冻结 Hold（0 扣费）
+              data: {
+                ok: false,
+                message: '联网搜索服务暂时不可用，请先基于已有知识谨慎作答并说明未能完成最新联网核查。',
+              },
             };
           }
         },

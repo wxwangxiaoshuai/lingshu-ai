@@ -143,7 +143,7 @@ export function createSysRoutineCardBuilders(
     const costAndSafetyHint =
       kind === 'THRESHOLD'
         ? '0 积分确定性巡检 · 仅只读监测并投递预警'
-        : `单次最低准入 ${PROACTIVE_ROUTINE_LIMITS.MIN_CREDIT_ENTRY_POINTS} 能量点（不足跳过零扣费）· 仅只读汇总与草稿`;
+        : `单次最低准入 ${PROACTIVE_ROUTINE_LIMITS.MIN_CREDIT_ENTRY_POINTS} 积分（不足跳过零扣费）· 仅只读汇总与草稿`;
 
     const props: RoutineConfigConfirmProps = {
       mode: 'CREATE',
@@ -201,7 +201,7 @@ export function createSysRoutineCardBuilders(
       costAndSafetyHint:
         kind === 'THRESHOLD'
           ? '0 积分确定性巡检 · 立即生效'
-          : `单次最低准入 ${PROACTIVE_ROUTINE_LIMITS.MIN_CREDIT_ENTRY_POINTS} 能量点 · 仅只读汇总与草稿`,
+          : `单次最低准入 ${PROACTIVE_ROUTINE_LIMITS.MIN_CREDIT_ENTRY_POINTS} 积分 · 仅只读汇总与草稿`,
     };
     return {
       title: `修改主动托管 · ${routineName}`,

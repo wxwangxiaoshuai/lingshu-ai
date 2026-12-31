@@ -68,7 +68,7 @@ const UpdateMerchantConnectorSchema = z.object({
   authScope: ConnectorAuthScopeSchema.optional(),
   authType: ConnectorAuthTypeSchema.optional(),
   authConfig: z.record(z.unknown()).optional(),
-  status: ConnectorStatusSchema.optional(),
+  status: z.enum(['ACTIVE', 'DISABLED']).optional(),
 });
 
 const UpdateInstallationSchema = z.object({

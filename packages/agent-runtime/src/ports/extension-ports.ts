@@ -180,6 +180,11 @@ export interface SkillCatalogPort {
     skillCode: string,
     opts?: SkillResolveOptions,
   ): Promise<LoadedAgentSkillContent | null>;
+  loadSkillsContentBatch?(
+    ctx: TenantContext,
+    skillCodes: readonly string[],
+    opts?: SkillResolveOptions,
+  ): Promise<LoadedAgentSkillContent[]>;
 }
 
 /** 租户级员工能力绑定查询窄端口（供运行时获取 boundKbIds、boundConnectorIds 与 assignedSkillCodes） */

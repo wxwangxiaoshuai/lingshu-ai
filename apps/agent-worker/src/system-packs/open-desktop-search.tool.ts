@@ -157,8 +157,8 @@ export function createDesktopContentSearchTool(
           }
           activeHoldId = hold.holdId || null;
         } else if (deps.creditQueryPort) {
-          const summary = await deps.creditQueryPort.getAccountSummary(ctx).catch(() => null);
-          if (summary && summary.availablePoints <= 0) {
+          const spendable = await deps.creditQueryPort.getSpendableSummary(ctx).catch(() => null);
+          if (spendable && (spendable.status !== 'ACTIVE' || spendable.spendableNetAvailablePoints <= 0)) {
             const card = buildPublicContentIntelCardMessage({
               mode: 'UNAVAILABLE',
               keyword: args.keyword,

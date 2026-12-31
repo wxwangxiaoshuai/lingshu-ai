@@ -46,6 +46,8 @@ export * from './refund-quote.js';
 export * from './team-member.js';
 export * from './refund-plan.js';
 export * from './skill-preparation.js';
+export * from './skill-resolution.js';
+export * from './security/ssrf-ip.js';
 export * from './system-capability-pack.js';
 export * from './proactive-routine.js';
 export * from './proactive-routine-labels.js';

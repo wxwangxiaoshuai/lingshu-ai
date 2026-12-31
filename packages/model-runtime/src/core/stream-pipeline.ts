@@ -101,17 +101,11 @@ export async function* executeStreamWithGovernance<T = string>(
   let repairLevel: JsonRepairLevel | undefined;
   const attempts: ModelAttemptTrace[] = [];
   const plainReqJson = { messages: req.messages, ...(req.tools ? { tools: req.tools } : {}) };
-  const redactedReq = JSON.stringify(plainReqJson);
+  const redactedReq = redactPayload(JSON.stringify(plainReqJson));
   let fullText = '';
+  let inputGuardChecked = false;
 
   try {
-    if (req.guardMode !== 'bypass_for_compliance' && deps.inputGuard) {
-      const plainText = req.messages
-        .map((m) => (typeof m.content === 'string' ? m.content : m.content.map((p) => (p.type === 'text' ? p.text : '')).join(' ')))
-        .join('\n');
-      await deps.inputGuard.checkInput(ctx, plainText);
-    }
-
     let lastError: AppError | null = null;
 
     for (let idx = 0; idx < plan.candidates.length; idx++) {
@@ -190,6 +184,15 @@ export async function* executeStreamWithGovernance<T = string>(
             };
           }
         }
+      }
+
+      // 铁律 #8：逾额预检/预冻结最前置，通过后、首次外调上游前再执行输入合规门禁
+      if (!inputGuardChecked && req.guardMode !== 'bypass_for_compliance' && deps.inputGuard) {
+        inputGuardChecked = true;
+        const plainText = req.messages
+          .map((m) => (typeof m.content === 'string' ? m.content : m.content.map((p) => (p.type === 'text' ? p.text : '')).join(' ')))
+          .join('\n');
+        await deps.inputGuard.checkInput(ctx, plainText);
       }
 
       lastAttemptCostOnly = isCandidateCostOnly;
@@ -383,7 +386,7 @@ export async function* executeStreamWithGovernance<T = string>(
           jsonRepairLevel: repairLevel ?? null,
           jevCalibrated: null,
           redactedRequestBody: redactedReq,
-          redactedResponseBody: fullText,
+          redactedResponseBody: redactPayload(fullText),
           requestPayloadJson: plainReqJson as unknown as Record<string, unknown>,
           responsePayloadJson: {
             text: fullText,
@@ -454,11 +457,24 @@ export async function* executeStreamWithGovernance<T = string>(
         if (classified.countsAsCircuitFailure) {
           await deps.circuitBreaker.recordFailure(candidate.modelKey, plan.circuitPolicy);
         }
-        if (activeHold && activeHold.holdId === dispatchedHoldId && !producedUsage && deps.billingPort.markInterrupted) {
-          await deps.billingPort.markInterrupted(ctx, { holdId: activeHold.holdId, actionId: invocationId });
-          unresolvedHoldId = activeHold.holdId;
-          activeHold = null;
-          dispatchedHoldId = null;
+        if (activeHold && activeHold.holdId === dispatchedHoldId && !producedUsage) {
+          if (classified.dispatchCategory === 'UPSTREAM_REJECTED' && deps.billingPort.releaseConfirmedFailure) {
+            await deps.billingPort.releaseConfirmedFailure(
+              ctx,
+              activeHold.holdId,
+              invocationId,
+              `UPSTREAM_REJECTED:${classified.code}`,
+            );
+            activeHold = null;
+            dispatchedHoldId = null;
+          } else if (deps.billingPort.markInterrupted) {
+            await deps.billingPort.markInterrupted(ctx, { holdId: activeHold.holdId, actionId: invocationId });
+            unresolvedHoldId = activeHold.holdId;
+            activeHold = null;
+            dispatchedHoldId = null;
+            // BR-02：UPSTREAM_UNKNOWN 严禁继续切备
+            throw classified.appError;
+          }
         }
         lastError = classified.appError;
         // F-01 硬不变量：首字已吐出后严禁 Fallback 切换备模型，直接向上抛错

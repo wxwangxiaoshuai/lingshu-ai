@@ -8,6 +8,7 @@ import {
 import {
   isSkillVisibleToAgent,
   PLATFORM_TENANT_ID,
+  resolveEffectiveSkills as resolveEffectiveSkillsShared,
   type AgentSkillScope,
   type SkillCategory,
   type TenantContext,
@@ -76,29 +77,24 @@ export function resolveEffectiveSkills(input: {
   readonly platformSkills: readonly AgentSkillRow[];
   readonly industrySkills: readonly AgentSkillRow[];
   readonly tenantSkills: readonly AgentSkillRow[];
+  readonly industryCode?: string | null;
   readonly agentCode?: string;
   readonly boundSkillCodes?: readonly string[] | null;
   readonly tenantAssignedSkillCodes?: readonly string[];
   readonly isOrchestrator?: boolean;
 }): EffectiveAgentSkill[] {
-  const lockedCodes = new Set<string>();
-  const merged = new Map<string, EffectiveAgentSkill>();
+  const effectiveIndustry =
+    input.industryCode !== undefined
+      ? input.industryCode
+      : (input.industrySkills.find((r) => Boolean(r.industryCode))?.industryCode ?? null);
+  const activeRows = resolveEffectiveSkillsShared({
+    platformSkills: input.platformSkills.filter((r) => !r.deletedAt),
+    industrySkills: input.industrySkills.filter((r) => !r.deletedAt),
+    tenantSkills: input.tenantSkills.filter((r) => !r.deletedAt),
+    industryCode: effectiveIndustry,
+  });
 
-  for (const row of input.platformSkills) {
-    if (!row.enabled || row.deletedAt) continue;
-    if (row.locked) lockedCodes.add(row.skillCode);
-    merged.set(row.skillCode, toEffectiveSkill(row));
-  }
-  for (const row of input.industrySkills) {
-    if (!row.enabled || row.deletedAt || lockedCodes.has(row.skillCode)) continue;
-    merged.set(row.skillCode, toEffectiveSkill(row));
-  }
-  for (const row of input.tenantSkills) {
-    if (!row.enabled || row.deletedAt || lockedCodes.has(row.skillCode)) continue;
-    merged.set(row.skillCode, toEffectiveSkill(row));
-  }
-
-  const filtered = filterSkillsForAgent([...merged.values()], {
+  const filtered = filterSkillsForAgent(activeRows.map(toEffectiveSkill), {
     agentCode: input.agentCode,
     boundSkillCodes: input.boundSkillCodes,
     tenantAssignedSkillCodes: input.tenantAssignedSkillCodes,
@@ -176,6 +172,18 @@ export function createDbSkillCatalogAdapter(deps: {
     async loadSkillContent(ctx, skillCode, opts) {
       const skills = await resolveForTenant(ctx, opts);
       return skills.find((s) => s.skillCode === skillCode) ?? null;
+    },
+
+    async loadSkillsContentBatch(ctx, skillCodes, opts) {
+      if (skillCodes.length === 0) return [];
+      const skills = await resolveForTenant(ctx, opts);
+      const byCode = new Map(skills.map((s) => [s.skillCode, s]));
+      const out: EffectiveAgentSkill[] = [];
+      for (const code of skillCodes) {
+        const hit = byCode.get(code);
+        if (hit) out.push(hit);
+      }
+      return out;
     },
   };
 }

@@ -18,6 +18,7 @@ import type {
   ProtocolExecutor,
 } from '../types.js';
 import { createHttpJevDriver, type JevProtocolDriver } from '../protocols/jev-driver.js';
+import { StructuredOutputRepairError } from '../domain/error-classifier.js';
 import {
   calibrateFromLogprobs,
   calibrateFromRawScores,
@@ -251,13 +252,25 @@ export function createJevCapability(
           },
         ];
 
-        const out = await executor.generateText({
-          provider: candidate.provider,
-          providerModelId: candidate.providerModelId,
-          messages: degradedMessages,
-          params: candidate.mergedParams,
-          signal: attemptSignal,
-        });
+        let out;
+        try {
+          out = await executor.generateText({
+            provider: candidate.provider,
+            providerModelId: candidate.providerModelId,
+            messages: degradedMessages,
+            params: candidate.mergedParams,
+            signal: attemptSignal,
+          });
+        } catch (secondErr) {
+          if (firstAttemptUsage) {
+            throw new StructuredOutputRepairError({
+              reason: `Jev 降级自评二次调用异常：${secondErr instanceof Error ? secondErr.message : String(secondErr)}`,
+              outputChars: firstAttemptChars,
+              accumulatedUsage: firstAttemptUsage,
+            });
+          }
+          throw secondErr;
+        }
 
         const parsed = parseStructuredWithRepair(out.text, fallbackSchema);
         const validKeys = new Set<string>(req.options.map((o) => o.key));

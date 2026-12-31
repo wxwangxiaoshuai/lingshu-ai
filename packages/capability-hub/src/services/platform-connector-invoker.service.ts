@@ -9,6 +9,7 @@ import {
   type ConnectorId,
   type HoldId,
   type Logger,
+  type PlanCode,
   type TenantContext,
   type TenantId,
   type TraceId,
@@ -22,7 +23,7 @@ import {
   type ConnectorRow,
   type LingShuDb,
 } from '@lingshu/db';
-import type { MeteringService } from '@lingshu/core-domains/catalog-pricing';
+import type { MeteringService, PricingService } from '@lingshu/core-domains/catalog-pricing';
 import { executeHttpBridgeTool } from '../adapters/http-bridge.adapter.js';
 import { callMcpTool } from '../adapters/mcp-client.adapter.js';
 import type { ResilienceExecutor } from '../adapters/resilience-executor.js';
@@ -44,6 +45,8 @@ export interface PlatformConnectorInvokeInput {
   readonly cacheTtlSeconds?: number;
   /** 单次调用超时毫秒数（默认 10_000ms） */
   readonly timeoutMs?: number;
+  /** 可选调用方套餐编码，用于按套餐享受计价折扣 */
+  readonly planCode?: PlanCode;
 }
 
 export type PlatformConnectorInvokeResult<T = unknown> =
@@ -73,6 +76,8 @@ export interface PlatformConnectorInvokerDeps {
   readonly resilienceExecutor: ResilienceExecutor;
   /** 生产 4 处装配点（api/job-worker*2/agent-worker）必传；仅单测离线沙箱允许省略 */
   readonly meteringService?: MeteringService;
+  /** 可选计价规则查询服务：用于前置识别 PLATFORM_ABSORBED 与读取权威单次采购成本 */
+  readonly pricingService?: PricingService;
   readonly fetchImpl: typeof fetch;
   readonly logger: Logger;
   /** 可选：自动化测试或本地离线沙箱注入器（生产不传，走真实 MCP/HTTP 通道） */
@@ -222,29 +227,44 @@ export function createPlatformConnectorInvoker(
         userId: input.userId,
         role: 'tenant_owner',
         traceId: input.traceId,
+        ...(input.planCode ? { entitlements: { planCode: input.planCode, permissions: [], quotaOverrides: {} } as never } : {}),
       };
       const argsHash = createHash('sha256').update(cacheKey).digest('hex').slice(0, 12);
 
+      // 前置读取权威计价规则：识别 PLATFORM_ABSORBED 并读取采购成本（消除硬编码双源）
+      const activeRule =
+        meterKey && deps.pricingService
+          ? await deps.pricingService.getActiveMeterByKey(meterKey).catch(() => null)
+          : null;
+      const isPlatformAbsorbed =
+        input.tenantId === PLATFORM_TENANT_ID ||
+        activeRule?.chargeConfig?.strategy === 'PLATFORM_ABSORBED';
+      const ruleUnitCostMicros =
+        activeRule && 'unitCostMicros' in activeRule.costConfig && typeof activeRule.costConfig.unitCostMicros === 'number'
+          ? activeRule.costConfig.unitCostMicros
+          : null;
+
       let holdId: HoldId | null = null;
       const acquireHoldIfMetered = async (): Promise<void> => {
-        if (!meterKey || !deps.meteringService) return;
+        if (!meterKey || !deps.meteringService || isPlatformAbsorbed) return;
         const hold = await deps.meteringService.estimateAndHold(meteringCtx, {
           meterKey,
           estimatedUsage: { mode: 'FLAT_UNIT', quantity: 1 },
-          idempotencyKey: `mcp_tool:${input.traceId}:${input.connectorSlug}:${input.toolName}:${argsHash}:${Date.now()}`,
+          // 确定性幂等键：同 traceId + 同工具 + 同参数重试绝不重复扣费
+          idempotencyKey: `mcp_tool:${input.tenantId}:${input.traceId}:${input.connectorSlug}:${input.toolName}:${argsHash}`,
         });
         holdId = hold.holdId;
       };
 
-      const commitIfHeld = async (): Promise<number> => {
-        if (!holdId || !deps.meteringService) return 0;
+      const commitIfHeld = async (): Promise<{ readonly actualPoints: number; readonly costCnyMicros: number }> => {
+        if (!holdId || !deps.meteringService) return { actualPoints: 0, costCnyMicros: 0 };
         const currentHoldId = holdId;
         holdId = null;
         const settled = await deps.meteringService.settleCommit(meteringCtx, {
           holdId: currentHoldId,
           actualUsage: { mode: 'FLAT_UNIT', quantity: 1 },
         });
-        return settled.actualPoints;
+        return { actualPoints: settled.actualPoints, costCnyMicros: settled.costCnyMicros };
       };
 
       const releaseIfHeld = async (reason: string): Promise<void> => {
@@ -262,7 +282,7 @@ export function createPlatformConnectorInvoker(
         if (cached) {
           await acquireHoldIfMetered();
           try {
-            const chargedPoints = await commitIfHeld();
+            const { actualPoints: chargedPoints } = await commitIfHeld();
             const durationMs = Date.now() - startedAt;
             await writeAuditSafe(connector, input, {
               status: 'SUCCESS',
@@ -369,12 +389,40 @@ export function createPlatformConnectorInvoker(
           },
         });
 
+        // 拦截 MCP 业务报错（isError: true）：绝不写入 24h 全平台缓存，也不扣租户积分
+        if ('isError' in execRes && execRes.isError === true) {
+          releaseReason = 'MCP_TOOL_IS_ERROR';
+          const durationMs = Date.now() - startedAt;
+          const preview = buildAuditedResponsePreview(execRes.text);
+          await writeAuditSafe(connector, input, {
+            status: 'FAILED',
+            cacheHit: false,
+            meterKey,
+            chargedPoints: 0,
+            estimatedCostMicros: 0,
+            durationMs,
+            responseBytes: execRes.bytes,
+            responsePreview: preview.responsePreview,
+            responseTruncated: preview.responseTruncated,
+            errorCode: 'MCP_TOOL_IS_ERROR',
+          });
+          return {
+            ok: false,
+            degraded: true,
+            reason: 'UPSTREAM_ERROR',
+            message: execRes.text.slice(0, 300) || `平台内置连接器 ${input.connectorSlug} 返回业务错误`,
+          };
+        }
+
         if (ttl > 0) {
           await deps.redis.set(cacheKey, execRes.text, 'EX', ttl).catch(() => undefined);
         }
-        const chargedPoints = await commitIfHeld();
+        const { actualPoints: chargedPoints, costCnyMicros } = await commitIfHeld();
         const durationMs = Date.now() - startedAt;
-        const estimatedCostMicros = resolveToolCostMicros(connector.slug, input.toolName);
+        const estimatedCostMicros =
+          costCnyMicros > 0
+            ? costCnyMicros
+            : (ruleUnitCostMicros ?? resolveToolCostMicros(connector.slug, input.toolName));
         const preview = buildAuditedResponsePreview(execRes.text);
         await writeAuditSafe(connector, input, {
           status: 'SUCCESS',

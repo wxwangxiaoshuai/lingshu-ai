@@ -784,7 +784,14 @@ export async function seedOfficialAgentSkills(
       scope: 'PLATFORM',
       includeDeleted: true,
     });
-    const existingByCode = new Map(existing.map((s) => [s.skillCode, s]));
+    // 活跃行优先建索引，防止历史软删行覆盖当前活跃行导致无法平滑升级
+    const existingByCode = new Map<string, (typeof existing)[number]>();
+    for (const s of existing) {
+      const prev = existingByCode.get(s.skillCode);
+      if (!prev || (prev.deletedAt !== null && s.deletedAt === null)) {
+        existingByCode.set(s.skillCode, s);
+      }
+    }
 
     // 1. 29 个启用态官方技能：创建或 Zero-Overwrite 平滑升级
     for (const spec of OFFICIAL_AGENT_SKILL_SEEDS) {
@@ -871,10 +878,18 @@ export async function seedOfficialAgentSkills(
       scope: 'INDUSTRY',
       includeDeleted: true,
     });
-    const existingIndustryByCode = new Map(existingIndustry.map((s) => [s.skillCode, s]));
+    // 行业技能按 industryCode:skillCode 复合键索引且活跃行优先
+    const existingIndustryByKey = new Map<string, (typeof existingIndustry)[number]>();
+    for (const s of existingIndustry) {
+      const key = `${s.industryCode ?? ''}:${s.skillCode}`;
+      const prev = existingIndustryByKey.get(key);
+      if (!prev || (prev.deletedAt !== null && s.deletedAt === null)) {
+        existingIndustryByKey.set(key, s);
+      }
+    }
 
     for (const spec of OFFICIAL_INDUSTRY_SKILL_SEEDS) {
-      const row = existingIndustryByCode.get(spec.skillCode);
+      const row = existingIndustryByKey.get(`${spec.industryCode}:${spec.skillCode}`);
       if (!row) {
         await agentSkillRepository.create(tx, PLATFORM_TENANT_ID, {
           id: IdFactory.agentSkill(),

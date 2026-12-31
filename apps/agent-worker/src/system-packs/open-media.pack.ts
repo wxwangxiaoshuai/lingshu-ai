@@ -150,17 +150,35 @@ export async function estimateMediaQuotaAndCheck(
   }
 
   if (estimatedPoints > 0 && deps.creditQueryPort) {
-    const summary = await deps.creditQueryPort.getAccountSummary(ctx);
-    if (summary.availablePoints < estimatedPoints) {
+    const spendable = await deps.creditQueryPort.getSpendableSummary(ctx);
+    if (spendable.status !== 'ACTIVE') {
       return {
         available: true,
         meterKey: routeEst.modelKey,
         estimatedPoints,
         quotaBlocked: {
           requiredPoints: estimatedPoints,
-          availablePoints: summary.availablePoints,
-          a2uiCard: buildMediaCreditInsufficientCard(estimatedPoints, summary.availablePoints),
-          message: `当前可用积分不足（预计需 ${estimatedPoints} 点，当前可用 ${summary.availablePoints} 点），请先充值积分后重试`,
+          availablePoints: spendable.spendableNetAvailablePoints,
+          a2uiCard: buildMediaCreditInsufficientCard(estimatedPoints, spendable.spendableNetAvailablePoints),
+          message: '当前企业积分账户已冻结，暂不可执行媒体生成任务',
+        },
+      };
+    }
+    const netAvailable = spendable.spendableNetAvailablePoints;
+    if (netAvailable < estimatedPoints) {
+      const blockedByRefund =
+        spendable.hasRefundPausedBuckets && spendable.totalNetAvailablePoints >= estimatedPoints;
+      return {
+        available: true,
+        meterKey: routeEst.modelKey,
+        estimatedPoints,
+        quotaBlocked: {
+          requiredPoints: estimatedPoints,
+          availablePoints: netAvailable,
+          a2uiCard: buildMediaCreditInsufficientCard(estimatedPoints, netAvailable),
+          message: blockedByRefund
+            ? '当前订阅正在退款处理中，暂不可消耗积分'
+            : `当前可用积分不足（预计需 ${estimatedPoints} 点，当前可用 ${netAvailable} 点），请先充值积分后重试`,
         },
       };
     }

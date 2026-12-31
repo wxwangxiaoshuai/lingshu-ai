@@ -184,7 +184,14 @@ export function createHttpVideoDriver(): VideoProtocolDriver {
           usage?: { video_duration?: number };
         };
         const st = json.output?.task_status?.toUpperCase() ?? 'PENDING';
-        if (st === 'SUCCEEDED' && json.output?.video_url) {
+        if (st === 'SUCCEEDED') {
+          if (!json.output?.video_url) {
+            return {
+              state: 'FAILED',
+              errorCode: 'UPSTREAM_EMPTY_OUTPUT',
+              errorMessage: '上游返回成功但缺少视频产物地址',
+            };
+          }
           return {
             state: 'SUCCEEDED',
             videoUrl: json.output.video_url,
@@ -217,7 +224,14 @@ export function createHttpVideoDriver(): VideoProtocolDriver {
           error?: { code?: string; message?: string };
         };
         const st = json.status?.toLowerCase() ?? 'queued';
-        if (st === 'succeeded' && json.content?.video_url) {
+        if (st === 'succeeded') {
+          if (!json.content?.video_url) {
+            return {
+              state: 'FAILED',
+              errorCode: 'UPSTREAM_EMPTY_OUTPUT',
+              errorMessage: '上游返回成功但缺少视频产物地址',
+            };
+          }
           return {
             state: 'SUCCEEDED',
             videoUrl: json.content.video_url,
@@ -249,7 +263,14 @@ export function createHttpVideoDriver(): VideoProtocolDriver {
         error?: { code?: string; message?: string };
       };
       const st = json.task_status?.toUpperCase() ?? 'PROCESSING';
-      if (st === 'SUCCESS' && json.video_result?.[0]?.url) {
+      if (st === 'SUCCESS') {
+        if (!json.video_result?.[0]?.url) {
+          return {
+            state: 'FAILED',
+            errorCode: 'UPSTREAM_EMPTY_OUTPUT',
+            errorMessage: '上游返回成功但缺少视频产物地址',
+          };
+        }
         return {
           state: 'SUCCEEDED',
           videoUrl: json.video_result[0].url,

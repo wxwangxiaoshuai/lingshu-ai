@@ -22,10 +22,50 @@ export interface McpConnectionParams {
   readonly signal?: AbortSignal;
 }
 
-/** 包装 fetch：拦截 401 并解析 WWW-Authenticate，防止被 MCP SDK 错误包装吞掉 */
+/** 包装 Response.body：在流式传输阶段（含 chunked / SSE）实时计数，超 1MB 立即中止防 OOM */
+function wrapResponseWithStreamByteLimit(res: Response, maxBytes: number): Response {
+  if (!res.body) return res;
+  let total = 0;
+  const sourceReader = res.body.getReader();
+  const guardedStream = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      const { done, value } = await sourceReader.read();
+      if (done) {
+        controller.close();
+        return;
+      }
+      if (value) {
+        total += value.byteLength;
+        if (total > maxBytes) {
+          await sourceReader.cancel().catch(() => undefined);
+          controller.error(
+            AppError.of({
+              code: 'TOOL_RESPONSE_TOO_LARGE',
+              httpStatus: 413,
+              message: `外部 MCP 流式响应体积超过 ${maxBytes} 字节上限`,
+            }),
+          );
+          return;
+        }
+        controller.enqueue(value);
+      }
+    },
+    cancel(reason) {
+      return sourceReader.cancel(reason);
+    },
+  });
+  return new Response(guardedStream, {
+    status: res.status,
+    statusText: res.statusText,
+    headers: res.headers,
+  });
+}
+
+/** 包装 fetch：拦截 401/403 WWW-Authenticate、透传 AbortSignal 并流式强制限制 1MB 体积 */
 function wrapFetchWithAuthAndSizeGuard(
   baseFetch: typeof fetch,
   extraHeaders?: Readonly<Record<string, string>>,
+  outerSignal?: AbortSignal,
 ): typeof fetch {
   return async (input, init) => {
     const mergedHeaders = new Headers(init?.headers);
@@ -34,7 +74,11 @@ function wrapFetchWithAuthAndSizeGuard(
         if (!mergedHeaders.has(k)) mergedHeaders.set(k, v);
       }
     }
-    const res = await baseFetch(input, { ...init, headers: mergedHeaders });
+    const signal =
+      outerSignal && init?.signal
+        ? AbortSignal.any([outerSignal, init.signal])
+        : (init?.signal ?? outerSignal);
+    const res = await baseFetch(input, { ...init, headers: mergedHeaders, signal });
     if (res.status === 401 || res.status === 403) {
       const wwwAuth = res.headers.get('www-authenticate');
       if (res.status === 401 || (wwwAuth && /insufficient_scope/i.test(wwwAuth))) {
@@ -60,14 +104,17 @@ function wrapFetchWithAuthAndSizeGuard(
         message: `外部 MCP 响应体积超过 1MB 上限（${contentLength} 字节）`,
       });
     }
-    return res;
+    return wrapResponseWithStreamByteLimit(res, MAX_TOOL_RESPONSE_BYTES);
   };
 }
 
 function buildTransport(params: McpConnectionParams) {
-  const guardedFetch = wrapFetchWithAuthAndSizeGuard(params.fetchImpl, params.headers);
+  const guardedFetch = wrapFetchWithAuthAndSizeGuard(params.fetchImpl, params.headers, params.signal);
   const url = new URL(params.endpointUrl);
-  const requestInit: RequestInit = params.headers ? { headers: { ...params.headers } } : {};
+  const requestInit: RequestInit = {
+    ...(params.headers ? { headers: { ...params.headers } } : {}),
+    ...(params.signal ? { signal: params.signal } : {}),
+  };
   return new StreamableHTTPClientTransport(url, {
     requestInit,
     fetch: guardedFetch,
@@ -98,7 +145,10 @@ export async function discoverMcpTools(
 ): Promise<ConnectorToolSnapshot[]> {
   const maxTools = params.maxTools ?? 100;
   return withMcpClient(params, async (client) => {
-    const result = await client.listTools();
+    const result = await client.listTools(
+      undefined,
+      params.signal ? { signal: params.signal } : undefined,
+    );
     const rawTools = result.tools ?? [];
     if (rawTools.length > maxTools) {
       throw AppError.of({

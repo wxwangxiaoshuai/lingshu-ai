@@ -18,6 +18,7 @@ export interface PlatformInvokeInput {
   readonly args: Record<string, unknown>;
   readonly cacheTtlSeconds?: number;
   readonly timeoutMs?: number;
+  readonly planCode?: import('@lingshu/shared').PlanCode;
 }
 
 export type PlatformInvokeResult<T = unknown> =

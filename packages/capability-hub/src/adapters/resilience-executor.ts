@@ -8,6 +8,23 @@ const WINDOW_SECONDS = 60;
 const FAILURE_THRESHOLD = 5;
 const OPEN_SECONDS = 30;
 
+const LUA_RECORD_FAILURE = `
+local cbKey = KEYS[1]
+local openKey = KEYS[2]
+local windowSec = tonumber(ARGV[1])
+local threshold = tonumber(ARGV[2])
+local openSec = tonumber(ARGV[3])
+local count = redis.call('INCR', cbKey)
+if count == 1 then
+  redis.call('EXPIRE', cbKey, windowSec)
+end
+if count >= threshold then
+  redis.call('SET', openKey, '1', 'EX', openSec)
+  redis.call('DEL', cbKey)
+end
+return count
+`;
+
 export function clampConnectorTimeoutMs(timeoutMs?: number): number {
   if (!timeoutMs || !Number.isFinite(timeoutMs)) return DEFAULT_TIMEOUT_MS;
   return Math.min(MAX_TIMEOUT_MS, Math.max(1_000, Math.trunc(timeoutMs)));
@@ -66,14 +83,16 @@ export function createResilienceExecutor(redis: Redis): ResilienceExecutor {
         if (isConnectorAuthRequiredError(err) || input.signal?.aborted) {
           throw err;
         }
-        const failCount = await redis.incr(cbKey);
-        if (failCount === 1) {
-          await redis.expire(cbKey, WINDOW_SECONDS);
-        }
-        if (failCount >= FAILURE_THRESHOLD) {
-          await redis.set(openKey, '1', 'EX', OPEN_SECONDS);
-          await redis.del(cbKey);
-        }
+        // 单 Lua 原子执行 INCR + 首错 EXPIRE + 达阈值熔断，防崩溃遗留永不过期计数键
+        await redis.eval(
+          LUA_RECORD_FAILURE,
+          2,
+          cbKey,
+          openKey,
+          String(WINDOW_SECONDS),
+          String(FAILURE_THRESHOLD),
+          String(OPEN_SECONDS),
+        );
         throw err;
       }
     },

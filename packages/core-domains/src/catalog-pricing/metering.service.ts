@@ -45,6 +45,7 @@ interface LockedMeteringMeta {
   readonly meterKey: string;
   readonly rateCardVersion: number;
   readonly pricingSnapshot: PricingMeterRuleSnapshot;
+  readonly planCode?: import('@lingshu/shared').PlanCode;
 }
 
 function extractLockedMeteringMeta(meta: Record<string, unknown> | null | undefined): LockedMeteringMeta | null {
@@ -57,6 +58,9 @@ function extractLockedMeteringMeta(meta: Record<string, unknown> | null | undefi
     meterKey: typeof metering.meterKey === 'string' ? metering.meterKey : snap.meterKey,
     rateCardVersion: typeof metering.rateCardVersion === 'number' ? metering.rateCardVersion : snap.version,
     pricingSnapshot: snap,
+    ...(typeof metering.planCode === 'string'
+      ? { planCode: metering.planCode as import('@lingshu/shared').PlanCode }
+      : {}),
   };
 }
 
@@ -143,6 +147,8 @@ export function createMeteringService(deps: MeteringServiceDeps) {
             rateCardVersion: rule.version,
             pricingSnapshot: toPricingMeterRuleSnapshot(rule),
             estimatedUsage: conservativeUsage,
+            // 锁定 Hold 创建时的套餐编码，防止异步结算或升降级窗口内折扣口径漂移/幂等冲突
+            ...(ctx.entitlements?.planCode ? { planCode: ctx.entitlements.planCode } : {}),
           },
         },
       });
@@ -170,12 +176,12 @@ export function createMeteringService(deps: MeteringServiceDeps) {
         lockedMeta?.pricingSnapshot ??
         toPricingMeterRuleSnapshot(await deps.pricingService.getActiveMeterByKey(hold.meterKey));
 
-      // F-02：优先采用调用方显式传入的确定性 occurredAt，缺失时兜底取 hold.createdAt 防跨峰谷重试幂等冲突
+      // F-02：优先采用调用方显式传入的确定性 occurredAt，缺失时兜底取 hold.createdAt；套餐优先取 Hold 快照（存量老 Hold 回落 ctx）
       const calc = calculateUsageMetering({
         rule,
         usage: input.actualUsage,
         occurredAt: input.occurredAt ?? hold.createdAt,
-        planCode: ctx.entitlements?.planCode,
+        planCode: lockedMeta?.planCode ?? ctx.entitlements?.planCode,
       });
 
       const rateCardVersion = lockedMeta?.rateCardVersion ?? rule.version;

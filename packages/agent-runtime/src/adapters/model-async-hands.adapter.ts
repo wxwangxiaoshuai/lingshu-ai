@@ -193,7 +193,15 @@ export function createModelAsyncHandsAdapter(deps: ModelAsyncHandsAdapterDeps): 
       const mapped = mapModelJobStatusToHandsStatus(snap.status);
       return {
         status: mapped,
-        ...(mapped === 'COMPLETED' ? { output: JSON.stringify({ jobId, outputFiles: snap.outputFiles }) } : {}),
+        ...(mapped === 'COMPLETED'
+          ? {
+              output: JSON.stringify({
+                jobId,
+                outputFiles: snap.outputFiles,
+                ...(snap.result !== undefined ? { result: snap.result } : {}),
+              }),
+            }
+          : {}),
         ...(snap.errorCode ? { errorCode: snap.errorCode } : {}),
         evidenceRefs: { modelAsyncJobId: jobId, outputFiles: snap.outputFiles },
       };
@@ -207,7 +215,11 @@ export function createModelAsyncHandsAdapter(deps: ModelAsyncHandsAdapterDeps): 
         if (snap.status === 'SUCCEEDED') {
           return {
             status: 'ALREADY_COMPLETED',
-            output: JSON.stringify({ jobId, outputFiles: snap.outputFiles }),
+            output: JSON.stringify({
+              jobId,
+              outputFiles: snap.outputFiles,
+              ...(snap.result !== undefined ? { result: snap.result } : {}),
+            }),
           };
         }
         if (snap.status === 'CANCELLED' || snap.status === 'FAILED' || snap.status === 'TIMEOUT') {

@@ -17,6 +17,7 @@ import {
   GenerateGroupBroadcastDraftToolArgsSchema,
   KbBizScopeCategorySchema,
   LeadIdSchema,
+  MerchantSkillCategorySchema,
   ProactiveRoutineIdSchema,
   StoreIdSchema,
   UpdateLeadProgressBodySchema,
@@ -132,11 +133,15 @@ export const SYS_AGENT_UPDATE_KB_BINDING_ARGS_SCHEMA = z.object({
 
 export const SYS_AGENT_UPSERT_PRIVATE_SKILL_ARGS_SCHEMA = z.object({
   skillId: z.string().trim().min(1).optional(),
-  skillCode: z.string().trim().min(1).max(64).optional(),
-  title: z.string().trim().min(1, '技能名称不能为空').max(80),
+  skillCode: z
+    .string()
+    .trim()
+    .regex(/^[a-z][a-z0-9_-]{1,63}$/, 'skillCode 必须为小写字母开头、仅含小写字母/数字/下划线/连字符的 2-64 位标识')
+    .optional(),
+  title: z.string().trim().min(1, '技能名称不能为空').max(100),
   summary: z.string().trim().min(1, '技能简介不能为空').max(300),
   content: z.string().trim().min(1, '技能正文不能为空').max(8000),
-  category: z.enum(['general', 'content', 'leads', 'operations', 'compliance']).optional(),
+  category: MerchantSkillCategorySchema.optional(),
   enabled: z.boolean().optional(),
   assignedAgentCodes: z.array(z.string().trim().min(1)).max(20).optional(),
   pinnedAgentCodes: z.array(z.string().trim().min(1)).max(20).optional(),

@@ -97,6 +97,7 @@ export interface SubmitAsyncJobInput {
 
 function resolveBillingMode(ctx: TenantContext, billingContext?: SubCallBillingContext): ModelBillingMode {
   if (ctx.tenantId === PLATFORM_TENANT_ID) return 'COST_ONLY';
+  if (billingContext?.mode === 'PLATFORM_WAIVED') return 'COST_ONLY';
   if (billingContext?.mode === 'AGGREGATE_TO_PARENT') return 'AGGREGATED_SUB_CALL';
   return 'CREDIT_HOLD_COMMIT';
 }
@@ -354,7 +355,12 @@ export async function submitAsyncModelJob(
         callMode: input.target.mode,
         profileKey: input.target.mode === 'profile' ? input.target.profileKey : null,
         billingMode,
-        parentBizKey: input.billingContext?.mode === 'AGGREGATE_TO_PARENT' ? input.billingContext.parentBizKey : null,
+        parentBizKey:
+          input.billingContext?.mode === 'AGGREGATE_TO_PARENT'
+            ? input.billingContext.parentBizKey
+            : input.billingContext?.mode === 'PLATFORM_WAIVED'
+              ? input.billingContext.reason
+              : null,
         parentHoldId: input.billingContext?.mode === 'AGGREGATE_TO_PARENT' ? input.billingContext.parentHoldId : null,
         freeOnFailure: true,
         enableOutputModeration: plan.enableOutputModeration ?? false,
@@ -1592,34 +1598,71 @@ export async function cancelAsyncModelJob(
   return toAsyncJobSnapshot(marked ?? existing);
 }
 
-/** 5. 管理端人工释放卡死预扣（非终态 -> 释放 Hold + 归还槽位 + 置 CANCELLED） */
+/** 5. 管理端人工释放卡死预扣（加分布式锁 + 校验未派发上游 + 先释放 Hold 再置 CANCELLED） */
 export async function releaseStuckHoldPlatform(
   deps: AsyncEngineDeps,
   jobId: ModelAsyncJobId,
   actor: { readonly userId: UserId; readonly traceId: TraceId; readonly reason?: string },
 ): Promise<ModelAsyncJobSnapshot> {
-  const existing = await withPlatformAdminTransaction(deps.db, (tx) =>
-    modelAsyncJobRepository.findByIdPlatform(tx, jobId),
-  );
-  if (!existing) {
-    throw AppError.of({ code: 'MODEL_ASYNC_JOB_NOT_FOUND', httpStatus: 404, message: '异步模型作业不存在' });
-  }
-  if (isTerminalAsyncStatus(existing.status)) {
-    throw AppError.conflict('该异步作业已进入终态，无法重复释放预扣', 'RESOURCE_CONFLICT');
-  }
-
-  const jobCtx = rebuildJobTenantContext(existing);
-  const done = await finalizeJobAsTerminal(deps, {
-    job: existing,
-    jobCtx,
-    nextStatus: 'CANCELLED',
-    expectedStatuses: ['PENDING', 'QUEUED'],
-    errorCode: 'MODEL_ABORTED',
-    errorMessage: actor.reason || '管理员已人工释放预扣积分并取消该任务',
+  const lockHandle = await deps.redisLock.acquire({
+    target: { scope: 'system', resource: `model_async_poll:${jobId}` },
+    ttlMs: 15_000,
+    waitTimeoutMs: 5_000,
+    autoRenew: true,
   });
-  if (!done) {
-    throw AppError.conflict('该异步作业已进入终态，无法重复释放预扣', 'RESOURCE_CONFLICT');
+  if (!lockHandle) {
+    throw AppError.conflict('该异步作业正在执行轮询或恢复，请稍后重试');
   }
-  await safeReleaseHold(deps, jobCtx, done.holdId, actor.reason || 'ADMIN_MANUAL_RELEASE_HOLD', true);
-  return toAsyncJobSnapshot(done);
+  try {
+    const existing = await withPlatformAdminTransaction(deps.db, (tx) =>
+      modelAsyncJobRepository.findByIdPlatform(tx, jobId),
+    );
+    if (!existing) {
+      throw AppError.of({ code: 'MODEL_ASYNC_JOB_NOT_FOUND', httpStatus: 404, message: '异步模型作业不存在' });
+    }
+    if (isTerminalAsyncStatus(existing.status)) {
+      throw AppError.conflict('该异步作业已进入终态，无法重复释放预扣', 'RESOURCE_CONFLICT');
+    }
+    const dispatchState = existing.dispatchState;
+    if (
+      existing.vendorTaskId ||
+      dispatchState?.phase === 'SENDING' ||
+      dispatchState?.phase === 'UNKNOWN' ||
+      dispatchState?.phase === 'ACCEPTED'
+    ) {
+      throw AppError.conflict(
+        '该异步作业已向上游派发或处于未知派发态，请通过 resolveUnknownDispatch 流程核实后再处理',
+        'RESOURCE_CONFLICT',
+      );
+    }
+
+    const jobCtx = rebuildJobTenantContext(existing);
+    const releaseReason = actor.reason || 'ADMIN_MANUAL_RELEASE_HOLD';
+    // 先确保冻结单经确认失败路径释放成功，再将作业落为 CANCELLED 终态，严禁裸调 releaseHold 或吞错
+    if (existing.holdId) {
+      if (!deps.billingPort.releaseConfirmedFailure) {
+        throw AppError.internal();
+      }
+      const actionId =
+        dispatchState?.attempt && dispatchState.attempt > 0
+          ? `${existing.id}:${dispatchState.attempt}`
+          : existing.id;
+      await deps.billingPort.releaseConfirmedFailure(jobCtx, existing.holdId, actionId, releaseReason);
+    }
+
+    const done = await finalizeJobAsTerminal(deps, {
+      job: existing,
+      jobCtx,
+      nextStatus: 'CANCELLED',
+      expectedStatuses: ['PENDING', 'QUEUED'],
+      errorCode: 'MODEL_ABORTED',
+      errorMessage: actor.reason || '管理员已人工释放预扣积分并取消该任务',
+    });
+    if (!done) {
+      throw AppError.conflict('该异步作业已进入终态或正在运行，无法重复释放预扣', 'RESOURCE_CONFLICT');
+    }
+    return toAsyncJobSnapshot(done);
+  } finally {
+    await lockHandle.release();
+  }
 }

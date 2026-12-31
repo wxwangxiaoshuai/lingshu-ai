@@ -1,4 +1,4 @@
-import { boundFeaturedCodes } from '@lingshu/shared';
+import { boundFeaturedCodes, resolveEffectiveSkills } from '@lingshu/shared';
 import type { AgentPresetRow, AgentPresetVersionRow, AgentSkillRow } from '@lingshu/db';
 import {
   AGENT_KB_POLICY_MODE_LABELS,
@@ -80,30 +80,19 @@ export function resolveFeaturedSkillsForDossier(input: {
   return result;
 }
 
-/** 将平台/行业/租户技能按优先级合并并过滤 system_ops（单次内存投影） */
+/** 将平台/行业/租户技能按优先级合并并过滤 system_ops（委托 @lingshu/shared 唯一真源） */
 export function mergeVisibleSkillsForTenant(
   tenantSkills: readonly AgentSkillRow[],
   platformSkills: readonly AgentSkillRow[],
   industryCode: string | null,
 ): Map<string, AgentSkillRow> {
-  const merged = new Map<string, AgentSkillRow>();
-  for (const s of platformSkills) {
-    if (s.category === 'system_ops' || !s.enabled) continue;
-    if (s.scope === 'PLATFORM') merged.set(s.skillCode, s);
-  }
-  for (const s of platformSkills) {
-    if (s.category === 'system_ops' || !s.enabled) continue;
-    if (s.scope === 'INDUSTRY' && (!s.industryCode || s.industryCode === industryCode)) {
-      const prev = merged.get(s.skillCode);
-      if (!prev?.locked) merged.set(s.skillCode, s);
-    }
-  }
-  for (const s of tenantSkills) {
-    if (s.category === 'system_ops' || !s.enabled) continue;
-    const prev = merged.get(s.skillCode);
-    if (!prev?.locked) merged.set(s.skillCode, s);
-  }
-  return merged;
+  const effective = resolveEffectiveSkills({
+    platformSkills: platformSkills.filter((s) => s.scope === 'PLATFORM' && s.category !== 'system_ops'),
+    industrySkills: platformSkills.filter((s) => s.scope === 'INDUSTRY' && s.category !== 'system_ops'),
+    tenantSkills: tenantSkills.filter((s) => s.category !== 'system_ops'),
+    industryCode,
+  });
+  return new Map(effective.map((s) => [s.skillCode, s]));
 }
 
 function resolveConnectorReadinessStatus(c: ConnectorDto): 'READY' | 'NEEDS_AUTH' | 'DISABLED' {

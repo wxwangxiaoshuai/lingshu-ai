@@ -230,7 +230,7 @@ export function calculateDynamicUpgradeProration(params: {
   const fromMonthly = Math.max(0, Math.trunc(fromSku.payload.monthlyGrantPoints ?? fromSku.payload.grantPoints ?? 0));
   const toMonthly = Math.max(0, Math.trunc(toSku.payload.monthlyGrantPoints ?? toSku.payload.grantPoints ?? 0));
   const pointsDiff = BigInt(Math.max(0, toMonthly - fromMonthly));
-  const bonusGrantPoints = Number((pointsDiff * safeRemain) / safeTotal);
+  const bonusGrantPoints = toSafeInteger((pointsDiff * safeRemain) / safeTotal, '升级补发积分');
 
   return {
     fromSkuCode: fromSku.skuCode,

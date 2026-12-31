@@ -29,9 +29,15 @@ import {
   type LingShuDb,
 } from '@lingshu/db';
 import { createRedisLock } from '@lingshu/redis';
+import { assertSafeRemoteUrl } from '../domain/ssrf-policy.js';
+import { readResponseWithByteLimit } from '../security/ssrf-fetch.js';
 import type { CredentialVaultService } from './credential-vault.service.js';
 
 const OAUTH_STATE_TTL_SECONDS = 600;
+
+export function buildConnectorSecretAad(connectorTenantId: string, connectorId: string): string {
+  return `connector_secret:${connectorTenantId}:${connectorId}`;
+}
 
 export interface OAuth21ServiceDeps {
   readonly db: LingShuDb;
@@ -40,6 +46,7 @@ export interface OAuth21ServiceDeps {
   readonly fetchImpl: typeof fetch;
   readonly merchantCallbackUrl: string;
   readonly adminCallbackUrl: string;
+  readonly allowLocalhostDev?: boolean;
   readonly logger: Logger;
   /** 可选：推送 connector_auth 卡片实时终态更新帧（P1-4） */
   readonly publishAuthCardStatus?: (input: {
@@ -88,12 +95,18 @@ function generatePkcePair(): { readonly verifier: string; readonly challenge: st
   return { verifier, challenge };
 }
 
+async function parseJsonWithLimit<T>(res: Response): Promise<T> {
+  const { text } = await readResponseWithByteLimit(res);
+  return JSON.parse(text) as T;
+}
+
 /**
  * 执行 RFC 9728（Protected Resource Metadata）+ RFC 8414（AS Metadata）自动发现（FR-07）
  */
 async function discoverOAuthEndpoints(
   connector: ConnectorRow,
   fetchImpl: typeof fetch,
+  allowLocalhostDev: boolean,
 ): Promise<DiscoveredOAuthMetadata> {
   const cfg = connector.authConfig ?? {};
   const explicitAuth = typeof cfg.authorizationEndpoint === 'string' ? cfg.authorizationEndpoint : undefined;
@@ -101,6 +114,8 @@ async function discoverOAuthEndpoints(
   const explicitResource = typeof cfg.resource === 'string' ? cfg.resource : undefined;
 
   if (explicitAuth && explicitToken) {
+    assertSafeRemoteUrl(explicitAuth, allowLocalhostDev);
+    assertSafeRemoteUrl(explicitToken, allowLocalhostDev);
     return {
       authorizationEndpoint: explicitAuth,
       tokenEndpoint: explicitToken,
@@ -129,7 +144,7 @@ async function discoverOAuthEndpoints(
       headers: { Accept: 'application/json' },
     });
     if (prmRes.ok) {
-      const prm = (await prmRes.json()) as { authorization_servers?: string[]; resource?: string };
+      const prm = await parseJsonWithLimit<{ authorization_servers?: string[]; resource?: string }>(prmRes);
       if (Array.isArray(prm.authorization_servers) && prm.authorization_servers[0]) {
         issuerUrl = prm.authorization_servers[0];
       }
@@ -151,11 +166,11 @@ async function discoverOAuthEndpoints(
       message: `OAuth 2.1 元数据自动发现失败（HTTP ${asRes.status}）`,
     });
   }
-  const asMeta = (await asRes.json()) as {
+  const asMeta = await parseJsonWithLimit<{
     authorization_endpoint?: string;
     token_endpoint?: string;
     registration_endpoint?: string;
-  };
+  }>(asRes);
   if (!asMeta.authorization_endpoint || !asMeta.token_endpoint) {
     throw AppError.of({
       code: 'OAUTH_DISCOVERY_FAILED',
@@ -163,6 +178,9 @@ async function discoverOAuthEndpoints(
       message: 'OAuth 授权服务器元数据缺少 authorization_endpoint 或 token_endpoint',
     });
   }
+  // 强校授权与换取端点协议，防 Stored XSS（javascript:）与非 HTTPS 降级
+  assertSafeRemoteUrl(asMeta.authorization_endpoint, allowLocalhostDev);
+  assertSafeRemoteUrl(asMeta.token_endpoint, allowLocalhostDev);
   return {
     authorizationEndpoint: asMeta.authorization_endpoint,
     tokenEndpoint: asMeta.token_endpoint,
@@ -171,18 +189,26 @@ async function discoverOAuthEndpoints(
   };
 }
 
-/** 预注册优先，缺失时走 RFC 7591 DCR 动态客户端注册 */
+/** 预注册优先，缺失时走 RFC 7591 DCR 动态客户端注册（优先解密 encryptedClientSecret，兼容存量明文双读） */
 async function resolveOAuthClient(
   connector: ConnectorRow,
   meta: DiscoveredOAuthMetadata,
   redirectUri: string,
   fetchImpl: typeof fetch,
+  credentialVault: CredentialVaultService,
 ): Promise<{ readonly clientId: string; readonly clientSecret?: string }> {
   const cfg = connector.authConfig ?? {};
   if (typeof cfg.clientId === 'string' && cfg.clientId.trim()) {
+    let clientSecret: string | undefined;
+    if (typeof cfg.encryptedClientSecret === 'string' && cfg.encryptedClientSecret.trim()) {
+      const aad = buildConnectorSecretAad(connector.tenantId, connector.id);
+      clientSecret = credentialVault.decryptInlineSecret(cfg.encryptedClientSecret, aad) || undefined;
+    } else if (typeof cfg.clientSecret === 'string' && cfg.clientSecret.trim()) {
+      clientSecret = cfg.clientSecret;
+    }
     return {
       clientId: cfg.clientId.trim(),
-      clientSecret: typeof cfg.clientSecret === 'string' ? cfg.clientSecret : undefined,
+      clientSecret,
     };
   }
   if (!meta.registrationEndpoint) {
@@ -210,7 +236,7 @@ async function resolveOAuthClient(
       message: `OAuth DCR 动态客户端注册失败（HTTP ${res.status}）`,
     });
   }
-  const dcr = (await res.json()) as { client_id?: string; client_secret?: string };
+  const dcr = await parseJsonWithLimit<{ client_id?: string; client_secret?: string }>(res);
   if (!dcr.client_id) {
     throw AppError.of({
       code: 'OAUTH_DISCOVERY_FAILED',
@@ -400,10 +426,19 @@ export function createOAuth21Service(deps: OAuth21ServiceDeps) {
         reqScopes = Array.from(new Set([...reqScopes, ...input.extraScopes]));
       }
 
+      const allowLocalhostDev =
+        deps.allowLocalhostDev ??
+        (process.env.NODE_ENV === 'development' || process.env.NODE_ENV === 'test');
       const redirectUri =
         input.trustDomain === 'admin' ? deps.adminCallbackUrl : deps.merchantCallbackUrl;
-      const meta = await discoverOAuthEndpoints(connector, deps.fetchImpl);
-      const client = await resolveOAuthClient(connector, meta, redirectUri, deps.fetchImpl);
+      const meta = await discoverOAuthEndpoints(connector, deps.fetchImpl, allowLocalhostDev);
+      const client = await resolveOAuthClient(
+        connector,
+        meta,
+        redirectUri,
+        deps.fetchImpl,
+        deps.credentialVault,
+      );
       const pkce = generatePkcePair();
       const state = randomBytes(24).toString('base64url');
 
@@ -537,13 +572,13 @@ export function createOAuth21Service(deps: OAuth21ServiceDeps) {
           message: `OAuth 授权码换取凭证失败（HTTP ${tokenRes.status}）`,
         });
       }
-      const tokenJson = (await tokenRes.json()) as {
+      const tokenJson = await parseJsonWithLimit<{
         access_token?: string;
         refresh_token?: string;
         token_type?: string;
         expires_in?: number;
         scope?: string;
-      };
+      }>(tokenRes);
       if (!tokenJson.access_token) {
         throw AppError.of({
           code: 'OAUTH_TOKEN_EXCHANGE_FAILED',
@@ -555,6 +590,30 @@ export function createOAuth21Service(deps: OAuth21ServiceDeps) {
         ? tokenJson.scope.split(/\s+/).filter(Boolean)
         : [...parsed.requestedScopes];
 
+      // 先校验挂起授权请求的 requiredScopes 覆盖性，防降权回调覆盖旧有效 Token 或误唤醒 Turn
+      if (parsed.authRequestId) {
+        const authReq = await withTenantTransaction(deps.db, input.ctx.tenantId, (tx) =>
+          capabilityAuthRequestRepository.findById(tx, input.ctx.tenantId, parsed.authRequestId!),
+        );
+        if (authReq) {
+          if (authReq.connectorId !== parsed.connectorId) {
+            throw AppError.forbidden('授权回调连接器与挂起授权请求不匹配');
+          }
+          const requiredScopes = authReq.requestedScopes ?? [];
+          if (requiredScopes.length > 0) {
+            const grantedSet = new Set(grantedScopes);
+            const missing = requiredScopes.filter((s) => !grantedSet.has(s));
+            if (missing.length > 0) {
+              throw AppError.of({
+                code: 'VALIDATION_FAILED',
+                httpStatus: 422,
+                message: `授权范围不完整，缺少必要权限：${missing.join(', ')}`,
+              });
+            }
+          }
+        }
+      }
+
       await deps.credentialVault.upsertOAuthCredential(input.ctx, {
         connectorId: parsed.connectorId,
         authScope: parsed.authScope,
@@ -563,6 +622,7 @@ export function createOAuth21Service(deps: OAuth21ServiceDeps) {
         tokenType: tokenJson.token_type,
         expiresIn: tokenJson.expires_in,
         grantedScopes,
+        replaceScopes: true,
         oauthClientId: parsed.clientId,
         oauthClientSecret: parsed.clientSecret,
         oauthTokenEndpoint: parsed.tokenEndpoint,
@@ -571,35 +631,6 @@ export function createOAuth21Service(deps: OAuth21ServiceDeps) {
 
       if (!parsed.authRequestId) {
         return { status: 'AUTHORIZED', signalApplied: false };
-      }
-      // D23：唤醒前强校验已落库凭证（含 Step-Up 并集合并后的 grantedScopes）完整覆盖挂起请求所需范围
-      const authReq = await withTenantTransaction(deps.db, input.ctx.tenantId, (tx) =>
-        capabilityAuthRequestRepository.findById(tx, input.ctx.tenantId, parsed.authRequestId!),
-      );
-      if (authReq) {
-        if (authReq.connectorId !== parsed.connectorId) {
-          throw AppError.forbidden('授权回调连接器与挂起授权请求不匹配');
-        }
-        const requiredScopes = authReq.requestedScopes ?? [];
-        if (requiredScopes.length > 0) {
-          const credTenantId = parsed.authScope === 'PLATFORM_SHARED' ? PLATFORM_TENANT_ID : input.ctx.tenantId;
-          const activeCred = await withTenantTransaction(deps.db, credTenantId, (tx) =>
-            capabilityCredentialRepository.findActive(tx, credTenantId, {
-              connectorId: parsed.connectorId,
-              authScope: parsed.authScope,
-              userId: parsed.authScope === 'USER_PERSONAL' ? input.ctx.userId : null,
-            }),
-          );
-          const effectiveScopes = new Set([...(activeCred?.grantedScopes ?? []), ...grantedScopes]);
-          const missing = requiredScopes.filter((s) => !effectiveScopes.has(s));
-          if (missing.length > 0) {
-            throw AppError.of({
-              code: 'VALIDATION_FAILED',
-              httpStatus: 422,
-              message: `授权范围不完整，缺少必要权限：${missing.join(', ')}`,
-            });
-          }
-        }
       }
       const signaled = await transitionAndSignal(input.ctx, parsed.authRequestId, `oauth:${input.state}`);
       return {

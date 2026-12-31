@@ -58,6 +58,7 @@ export async function seedCatalogAndPricing(
   let skippedSkus = 0;
   let insertedMeters = 0;
   let skippedMeters = 0;
+  const insertedMeterKeys: string[] = [];
   const mutatedSkuCodes: string[] = [];
 
   for (const sku of DEFAULT_CATALOG_SKUS) {
@@ -198,6 +199,7 @@ export async function seedCatalogAndPricing(
       changeNote: meter.changeNote || '系统初始化 Seed',
     });
     insertedMeters += 1;
+    insertedMeterKeys.push(meter.meterKey);
   }
 
   // 903/900 存量库平滑归档旧打包固定价法务规则及零运行期调用的废弃计价项（保留历史快照，不物理删除）
@@ -240,13 +242,14 @@ export async function seedCatalogAndPricing(
     );
   }
 
-  if (archivedMeterKeys.length > 0 && cache?.invalidateMeter) {
+  const metersToInvalidate = Array.from(new Set([...archivedMeterKeys, ...insertedMeterKeys]));
+  if (metersToInvalidate.length > 0 && cache?.invalidateMeter) {
     await Promise.all(
-      archivedMeterKeys.map((meterKey) =>
+      metersToInvalidate.map((meterKey) =>
         cache.invalidateMeter!(meterKey).catch((err: unknown) => {
           logger.warn(
             { meterKey, err: err instanceof Error ? err.message : String(err) },
-            'seedCatalogAndPricing 主动失效旧法务计价项缓存失败，将等待 TTL 自然过期',
+            'seedCatalogAndPricing 主动失效计价项缓存失败，将等待 TTL 自然过期',
           );
         }),
       ),

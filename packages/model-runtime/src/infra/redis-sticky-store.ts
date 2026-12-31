@@ -42,16 +42,18 @@ export function createRedisStickyStore(
       );
       let timer: ReturnType<typeof setTimeout> | undefined;
       try {
+        // 预先吞掉迟到 reject，防超时定时器先 resolve 后触发 Node 24 UnhandledPromiseRejection
+        const getPromise = redis.get(key).catch((err) => {
+          logger.warn({ err, key, tenantId: input.tenantId }, 'model_sticky_read_failed_fail_open');
+          return null;
+        });
         const result = await Promise.race([
-          redis.get(key),
+          getPromise,
           new Promise<null>((resolve) => {
             timer = setTimeout(() => resolve(null), readTimeoutMs);
           }),
         ]);
         return result ?? null;
-      } catch (err) {
-        logger.warn({ err, key, tenantId: input.tenantId }, 'model_sticky_read_failed_fail_open');
-        return null;
       } finally {
         if (timer) clearTimeout(timer);
       }

@@ -23,7 +23,7 @@ export interface PlanAgentAccessPolicy {
  */
 export async function loadPlanAgentAccessPolicy(deps: {
   readonly db: LingShuDb;
-  readonly cache?: Pick<CatalogPricingCachePort, 'getActiveSkus' | 'setActiveSkus'>;
+  readonly cache?: Pick<CatalogPricingCachePort, 'getActiveSkus' | 'setActiveSkus' | 'getActiveSkusVersion'>;
   readonly planCode: PlanCode;
   readonly logger?: Pick<Logger, 'warn'>;
   readonly logContext?: { readonly traceId?: string; readonly tenantId?: string };
@@ -32,12 +32,15 @@ export async function loadPlanAgentAccessPolicy(deps: {
   let skus = deps.cache ? await deps.cache.getActiveSkus().catch(() => null) : null;
   if (!skus) {
     try {
+      const expectedVersion = deps.cache?.getActiveSkusVersion
+        ? await deps.cache.getActiveSkusVersion().catch(() => undefined)
+        : undefined;
       const rows = await withPlatformAdminTransaction(deps.db, (tx) =>
         catalogPricingRepository.listActiveSkus(tx),
       );
       skus = rows.map(mapSkuRow);
       if (deps.cache) {
-        await deps.cache.setActiveSkus(skus).catch(() => {});
+        await deps.cache.setActiveSkus(skus, expectedVersion).catch(() => {});
       }
     } catch (err) {
       deps.logger?.warn(

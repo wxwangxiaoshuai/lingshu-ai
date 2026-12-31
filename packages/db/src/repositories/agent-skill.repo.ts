@@ -68,6 +68,22 @@ export interface UpdateAgentSkillInput {
 
 /** 三层 Skill Plane 仓储（沿用 976 KB 范式：PLATFORM/INDUSTRY 统一归属 PLATFORM_TENANT_ID + FORCE RLS） */
 export const agentSkillRepository = {
+  /** 平台管理事务：检查平台/行业层是否仍存在同名其他启用态技能 */
+  async hasOtherActiveOfficialSkillPlatform(
+    tx: PlatformTx,
+    skillCode: string,
+    excludeId: AgentSkillId,
+  ): Promise<boolean> {
+    const scope = createTenantScope(tx, PLATFORM_TENANT_ID);
+    const rows = await scope.selectFrom(
+      agentSkills,
+      eq(agentSkills.skillCode, skillCode),
+      eq(agentSkills.enabled, true),
+      isNull(agentSkills.deletedAt),
+    );
+    return rows.some((r) => r.id !== excludeId);
+  },
+
   /** 租户事务查询指定租户（含 PLATFORM_TENANT_ID 双事务调用）下技能列表（默认排除软删记录） */
   async listByTenant(
     tx: TenantTx,

@@ -26,6 +26,8 @@ export interface UpsertConnectorCredentialInput {
   readonly keyVersion: string;
   readonly maskedHint: string;
   readonly grantedScopes?: readonly string[];
+  /** 为 true 时直接覆盖已有 grantedScopes（用于 OAuth 重授/降权，避免保留已撤销的旧 scope） */
+  readonly replaceScopes?: boolean;
   readonly oauthClientId?: string | null;
   readonly oauthTokenEndpoint?: string | null;
   readonly oauthResource?: string | null;
@@ -102,9 +104,9 @@ export const capabilityCredentialRepository = {
     const now = new Date();
     if (input.expected && existing?.id !== input.expected.id) throw AppError.conflict('授权已变更');
     if (existing) {
-      const mergedScopes = Array.from(
-        new Set([...(existing.grantedScopes ?? []), ...(input.grantedScopes ?? [])]),
-      );
+      const mergedScopes = input.replaceScopes
+        ? Array.from(new Set(input.grantedScopes ?? []))
+        : Array.from(new Set([...(existing.grantedScopes ?? []), ...(input.grantedScopes ?? [])]));
       const rows = await scope
         .update(
           connectorCredentials,

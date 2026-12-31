@@ -339,7 +339,7 @@ export async function executeSyncWithGovernance<T>(
   let inputGuardChecked = false;
   const attempts: ModelAttemptTrace[] = [];
   const plainReqJson = { messages: params.messages, ...(params.tools ? { tools: params.tools } : {}) };
-  const redactedReq = JSON.stringify(plainReqJson);
+  const redactedReq = redactPayload(JSON.stringify(plainReqJson));
 
   try {
     let lastError: AppError | null = null;
@@ -612,7 +612,7 @@ export async function executeSyncWithGovernance<T>(
           jevCalibrated: outcome.jevCalibrated ?? null,
           jevEngineTier: outcome.jevEngineTier ?? null,
           redactedRequestBody: redactedReq,
-          redactedResponseBody: assetDigest??outcome.responseSummary,
+          redactedResponseBody: redactPayload(assetDigest ?? outcome.responseSummary),
           requestPayloadJson: plainReqJson as unknown as Record<string, unknown>,
           responsePayloadJson: assetDigest?null:(typeof outcome.data === 'object' && outcome.data !== null
             ? outcome.data
@@ -665,11 +665,24 @@ export async function executeSyncWithGovernance<T>(
         if (classified.countsAsCircuitFailure) {
           await deps.circuitBreaker.recordFailure(candidate.modelKey, plan.circuitPolicy);
         }
-        if (activeHold && activeHold.holdId === dispatchedHoldId && !producedUsage && deps.billingPort.markInterrupted) {
-          await deps.billingPort.markInterrupted(params.ctx, { holdId: activeHold.holdId, actionId: invocationId });
-          unresolvedHoldId = activeHold.holdId;
-          activeHold = null;
-          dispatchedHoldId = null;
+        if (activeHold && activeHold.holdId === dispatchedHoldId && !producedUsage) {
+          if (classified.dispatchCategory === 'UPSTREAM_REJECTED' && deps.billingPort.releaseConfirmedFailure) {
+            await deps.billingPort.releaseConfirmedFailure(
+              params.ctx,
+              activeHold.holdId,
+              invocationId,
+              `UPSTREAM_REJECTED:${classified.code}`,
+            );
+            activeHold = null;
+            dispatchedHoldId = null;
+          } else if (deps.billingPort.markInterrupted) {
+            await deps.billingPort.markInterrupted(params.ctx, { holdId: activeHold.holdId, actionId: invocationId });
+            unresolvedHoldId = activeHold.holdId;
+            activeHold = null;
+            dispatchedHoldId = null;
+            // BR-02：UPSTREAM_UNKNOWN 严禁继续切备，防止双模型执行双扣或孤儿卡冻
+            throw classified.appError;
+          }
         }
         lastError = classified.appError;
         if (!classified.retryable || classified.code === 'MODEL_ABORTED') {

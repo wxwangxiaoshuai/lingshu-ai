@@ -25,6 +25,7 @@ import {
   maskSecretValue,
   type CredentialKeyRing,
 } from '../security/credential-cipher.js';
+import { readResponseWithByteLimit } from '../security/ssrf-fetch.js';
 
 export interface StoredCredentialSecret {
   readonly apiKey?: string;
@@ -157,7 +158,8 @@ export function createCredentialVaultService(deps: CredentialVaultDeps) {
         return null;
       }
       await lease.checkpoint('remote');
-      const tokenJson = (await res.json()) as {
+      const { text: refreshText } = await readResponseWithByteLimit(res);
+      const tokenJson = JSON.parse(refreshText) as {
         access_token?: string;
         refresh_token?: string;
         token_type?: string;
@@ -266,6 +268,7 @@ export function createCredentialVaultService(deps: CredentialVaultDeps) {
         readonly tokenType?: string;
         readonly expiresIn?: number;
         readonly grantedScopes: readonly string[];
+        readonly replaceScopes?: boolean;
         readonly oauthClientId?: string;
         readonly oauthClientSecret?: string;
         readonly oauthTokenEndpoint?: string;
@@ -307,6 +310,7 @@ export function createCredentialVaultService(deps: CredentialVaultDeps) {
               keyVersion: enc.keyVersion,
               maskedHint: 'OAuth 2.1 已授权',
               grantedScopes: input.grantedScopes,
+              replaceScopes: input.replaceScopes,
               oauthClientId: input.oauthClientId ?? null,
               oauthTokenEndpoint: input.oauthTokenEndpoint ?? null,
               oauthResource: input.oauthResource ?? null,
@@ -367,6 +371,17 @@ export function createCredentialVaultService(deps: CredentialVaultDeps) {
         input.authConfig,
         refreshed.row.grantedScopes ?? [],
       );
+    },
+
+    /** 加密内联配置密钥（如预注册 OAuth clientSecret），强绑定 AAD 防跨连接器密文替换 */
+    encryptInlineSecret(plain: string, aad: string): string {
+      return encryptCredentialPayload({ secret: plain }, deps.keyRing, aad).encryptedPayload;
+    },
+
+    /** 解密内联配置密钥（自动兼容 v1/v2 密文） */
+    decryptInlineSecret(cipherText: string, aad: string): string {
+      const decoded = decryptCredentialPayload<{ secret?: string }>(cipherText, deps.keyRing, aad);
+      return typeof decoded.secret === 'string' ? decoded.secret : '';
     },
   };
 }

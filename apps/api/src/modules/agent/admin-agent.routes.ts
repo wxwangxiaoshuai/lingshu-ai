@@ -26,6 +26,7 @@ import {
   SessionIdSchema,
   SkillCategorySchema,
   StoreIdSchema,
+  SystemCapabilityPackCodeSchema,
   TenantIdSchema,
 } from '@lingshu/shared';
 import type { AuthGuards } from '../../plugins/auth-guard.js';
@@ -144,6 +145,7 @@ const CreatePlatformSkillBodySchema = z.object({
   ...SkillDeliveryFields,
   requiredConnectors: z.array(z.string().trim().min(1).max(64)).max(20).optional(),
   requiredTools: z.array(z.string().trim().min(1).max(128)).max(50).optional(),
+  requiredSystemPacks: z.array(SystemCapabilityPackCodeSchema).max(20).optional(),
   targetAgentCodes: z.array(z.string().trim().min(1).max(64)).max(16).optional(),
   locked: z.boolean().optional(),
   enabled: z.boolean().optional(),
@@ -160,6 +162,7 @@ const UpdatePlatformSkillBodySchema = z.object({
   ...SkillDeliveryFields,
   requiredConnectors: z.array(z.string().trim().min(1).max(64)).max(20).optional(),
   requiredTools: z.array(z.string().trim().min(1).max(128)).max(50).optional(),
+  requiredSystemPacks: z.array(SystemCapabilityPackCodeSchema).max(20).optional(),
   targetAgentCodes: z.array(z.string().trim().min(1).max(64)).max(16).optional(),
   locked: z.boolean().optional(),
   enabled: z.boolean().optional(),

@@ -3,38 +3,15 @@ import http from 'node:http';
 import https from 'node:https';
 import net from 'node:net';
 import { Transform, type Readable } from 'node:stream';
-import { AppError } from '@lingshu/shared';
+import {
+  AppError,
+  isCloudMetadataOrLinkLocalIp,
+  isPrivateOrReservedIpAddress,
+} from '@lingshu/shared';
 
-const IPV6_LINK_LOCAL_REGEX = /^fe[89ab][0-9a-f]:/i;
-
-/** 判定 IPv4 / IPv6 是否属于私网、回环、链路本地或云元数据保留段（Fail-Close） */
+/** 判定 IPv4 / IPv6 是否属于私网、回环、链路本地或云元数据保留段（委托 @lingshu/shared 128-bit 唯一真源） */
 export function isPrivateOrReservedIp(rawIp: string): boolean {
-  const normalized = rawIp.replace(/^\[|\]$/g, '');
-  const ip = normalized.toLowerCase().startsWith('::ffff:') ? normalized.slice(7) : normalized;
-  if (net.isIPv4(ip)) {
-    const [a, b] = ip.split('.').map(Number) as [number, number, number, number];
-    return (
-      a === 0 ||
-      a === 10 ||
-      a === 127 ||
-      (a === 100 && b >= 64 && b <= 127) || // CGNAT 100.64.0.0/10
-      (a === 169 && b === 254) || // Link-local / 云元数据 169.254.169.254
-      (a === 172 && b >= 16 && b <= 31) ||
-      (a === 192 && b === 168) ||
-      a >= 224 // 组播与保留段
-    );
-  }
-  if (net.isIPv6(ip)) {
-    const lower = ip.toLowerCase();
-    return (
-      lower === '::1' ||
-      lower === '::' ||
-      lower.startsWith('fc') ||
-      lower.startsWith('fd') ||
-      IPV6_LINK_LOCAL_REGEX.test(lower) // 完整覆盖 RFC 4291 fe80::/10 (fe80 ~ febf)
-    );
-  }
-  return true;
+  return isPrivateOrReservedIpAddress(rawIp);
 }
 
 export interface SafeResolvedMediaUrl {
@@ -126,7 +103,15 @@ export async function fetchSafeRemoteMediaStream(
           method: 'GET',
           timeout: timeoutMs,
           servername: resolved.url.protocol === 'https:' ? resolved.url.hostname.replace(/^\[|\]$/g, '') : undefined,
-          lookup(_hostname, _options, cb) {
+          lookup(_hostname, options, cb) {
+            const returnAll = typeof options === 'object' && options !== null && options.all === true;
+            if (returnAll) {
+              (cb as (err: NodeJS.ErrnoException | null, addresses: Array<{ address: string; family: number }>) => void)(
+                null,
+                [{ address: resolved.pinnedAddress, family: resolved.family }],
+              );
+              return;
+            }
             cb(null, resolved.pinnedAddress, resolved.family);
           },
         },
@@ -219,19 +204,9 @@ export async function fetchSafeRemoteBuffer(
   return { buffer: Buffer.concat(chunks), contentType: fetched.contentType };
 }
 
-/** 判定是否为云元数据或链路本地保留地址（即使允许内网私有化部署也必须拦截） */
-function isCloudMetadataOrLinkLocal(rawIp: string): boolean {
-  const normalized = rawIp.replace(/^\[|\]$/g, '');
-  const ip = normalized.toLowerCase().startsWith('::ffff:') ? normalized.slice(7) : normalized;
-  if (net.isIPv4(ip)) {
-    const [a, b] = ip.split('.').map(Number) as [number, number, number, number];
-    return a === 0 || (a === 169 && b === 254);
-  }
-  if (net.isIPv6(ip)) {
-    const lower = ip.toLowerCase();
-    return lower === '::' || IPV6_LINK_LOCAL_REGEX.test(lower);
-  }
-  return false;
+/** 判定是否为云元数据或链路本地保留地址（即使允许内网私有化部署也必须拦截，完整支持 IPv6 十六进制映射） */
+export function isCloudMetadataOrLinkLocal(rawIp: string): boolean {
+  return isCloudMetadataOrLinkLocalIp(rawIp);
 }
 
 /**

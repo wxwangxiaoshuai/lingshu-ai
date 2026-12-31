@@ -128,7 +128,7 @@ export function classifyProviderError(
     const dispatchCategory: ExternalDispatchErrorCategory =
       err.httpStatus === 504 || err.httpStatus >= 500
         ? 'UPSTREAM_UNKNOWN'
-        : [400, 401, 403, 422, 429].includes(err.httpStatus)
+        : [400, 401, 403, 404, 422, 429].includes(err.httpStatus)
           ? 'UPSTREAM_REJECTED'
           : 'LOCAL_PERSISTENCE_FAILURE';
     return {

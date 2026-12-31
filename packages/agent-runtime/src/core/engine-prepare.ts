@@ -770,33 +770,89 @@ export async function prepareRunContext(deps: {
   if (connectorCatalogSummary) {
     pluginCtx.systemPromptExtras.push(connectorCatalogSummary);
   }
+  const skillRequiredConnectors = new Set<string>();
   if (input.selectedSkillCodes?.length) {
-    // P0-2：白名单内首轮直载技能正文，减少 1 轮推理且绝不绕过白名单与 system_ops 隔离
-    if (deps.skillCatalog.loadSkillContent) {
+    // 单次批量解析预载技能，联动解锁 requiredSystemPacks / requiredConnectors，并写入 Layer 5 dynamicTailHints 保护 Prefix Cache
+    const MAX_PRELOADED_SKILLS_CHARS = 24_000;
+    const loadedSkills = deps.skillCatalog.loadSkillsContentBatch
+      ? await deps.skillCatalog
+          .loadSkillsContentBatch(input.ctx, input.selectedSkillCodes, skillResolveOpts)
+          .catch(() => [])
+      : deps.skillCatalog.loadSkillContent
+        ? (
+            await Promise.all(
+              input.selectedSkillCodes.map((code) =>
+                deps.skillCatalog.loadSkillContent!(input.ctx, code, skillResolveOpts).catch(() => null),
+              ),
+            )
+          ).filter((s): s is NonNullable<typeof s> => s !== null)
+        : [];
+
+    if (loadedSkills.length > 0) {
+      const prunedView = pluginCtx.state.get(SYSTEM_PACK_PRUNED_VIEW_STATE_KEY) as
+        | { readonly onDemandPacks?: ReadonlyMap<string, { readonly tools: readonly import('./types.js').ToolSpec[]; readonly usageGuide?: string }> }
+        | undefined;
+      const packGuides: string[] = [];
+      const mountedPackSet = new Set<string>();
       const preloadedContents: string[] = [];
-      for (const code of input.selectedSkillCodes) {
-        const skill = await deps.skillCatalog
-          .loadSkillContent(input.ctx, code, skillResolveOpts)
-          .catch(() => null);
-        if (skill) {
-          preloadedContents.push(`### [已预载技能] ${skill.title} (${skill.skillCode})\n${skill.content}`);
+      let totalChars = 0;
+
+      for (const skill of loadedSkills) {
+        for (const packCode of skill.requiredSystemPacks ?? []) {
+          if (mountedPackSet.has(packCode)) continue;
+          const pack = prunedView?.onDemandPacks?.get(packCode);
+          if (pack) {
+            mountedPackSet.add(packCode);
+            mountDynamicToolsIntoRun(pluginCtx, [...pack.tools]);
+            if (pack.usageGuide) {
+              packGuides.push(`[已联动解锁能力包 ${packCode}]\n${pack.usageGuide}`);
+            }
+          }
+        }
+        for (const connRef of skill.requiredConnectors ?? []) {
+          if (connRef.trim()) skillRequiredConnectors.add(connRef.trim());
+        }
+        const block = `### [已预载技能] ${skill.title} (${skill.skillCode})\n${skill.content}`;
+        if (totalChars + block.length <= MAX_PRELOADED_SKILLS_CHARS) {
+          preloadedContents.push(block);
+          totalChars += block.length;
+        } else if (totalChars < MAX_PRELOADED_SKILLS_CHARS) {
+          const remain = Math.max(0, MAX_PRELOADED_SKILLS_CHARS - totalChars);
+          if (remain > 200) {
+            preloadedContents.push(`${block.slice(0, remain)}\n...（已达预载总字数上限截断）`);
+          }
+          totalChars = MAX_PRELOADED_SKILLS_CHARS;
         }
       }
-      if (preloadedContents.length > 0) {
-        pluginCtx.systemPromptExtras.push(preloadedContents.join('\n\n'));
+      if (packGuides.length > 0) {
+        pluginCtx.dynamicTailHints.push(packGuides.join('\n\n'));
       }
-    } else {
-      pluginCtx.systemPromptExtras.push(
+      if (preloadedContents.length > 0) {
+        pluginCtx.dynamicTailHints.push(preloadedContents.join('\n\n'));
+      }
+    } else if (!deps.skillCatalog.loadSkillContent && !deps.skillCatalog.loadSkillsContentBatch) {
+      pluginCtx.dynamicTailHints.push(
         `本轮用户显式点选了以下技能，请优先遵循对应技能规范执行：${input.selectedSkillCodes.join(', ')}`,
       );
     }
   }
-  // 若用户显式勾选连接器，首轮按 connectorPolicy 三方交集预挂载其工具 Schema
-  if (allowExternal && deps.capabilityProvider && input.selectedConnectorIds?.length) {
+  // 若用户显式勾选连接器或预载技能声明了 requiredConnectors，首轮按 connectorPolicy 三方交集预挂载其工具 Schema
+  // 严守单轮屏蔽（selectedConnectorIds: []）与 allowedIds 原始语义（undefined 时允许按 slug 解析）
+  const isConnectorsExplicitlyDisabled =
+    input.selectedConnectorIds !== undefined && input.selectedConnectorIds.length === 0;
+  const mergedPreMountConnectors = Array.from(
+    new Set([...(input.selectedConnectorIds ?? []), ...skillRequiredConnectors]),
+  );
+  if (
+    allowExternal &&
+    deps.capabilityProvider &&
+    !isConnectorsExplicitlyDisabled &&
+    mergedPreMountConnectors.length > 0
+  ) {
     const preMounted = await deps.capabilityProvider
       .resolveConnectorTools(
         input.ctx,
-        input.selectedConnectorIds,
+        mergedPreMountConnectors,
         input.selectedConnectorIds,
         connectorPolicy,
         agentConnectorScope,

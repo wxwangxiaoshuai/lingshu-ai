@@ -30,10 +30,17 @@ export async function executeHttpBridgeTool(
       urlObj.searchParams.set(k, v);
     }
   }
-  const headers: Record<string, string> = {
-    ...compiled.headers,
-    ...(params.authHeaders ?? {}),
-  };
+  // 大小写不敏感合并请求头：避免 compiled.headers 中的小写 authorization 与 authHeaders.Authorization 并存拼接
+  const mergedHeaders = new Headers(compiled.headers);
+  if (params.authHeaders) {
+    for (const [k, v] of Object.entries(params.authHeaders)) {
+      mergedHeaders.set(k, v);
+    }
+  }
+  const headers: Record<string, string> = {};
+  mergedHeaders.forEach((value, key) => {
+    headers[key] = value;
+  });
 
   const finalReq =
     params.httpSpec.signingStrategy && params.httpSpec.signingStrategy !== 'NONE'

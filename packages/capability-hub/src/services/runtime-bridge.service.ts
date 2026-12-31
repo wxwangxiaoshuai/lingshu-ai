@@ -49,6 +49,7 @@ import { executeHttpBridgeTool } from '../adapters/http-bridge.adapter.js';
 import { callMcpTool } from '../adapters/mcp-client.adapter.js';
 import type { ResilienceExecutor } from '../adapters/resilience-executor.js';
 import type { CredentialVaultService } from './credential-vault.service.js';
+import { resolveConnectorCircuitTenantId } from './connector-sandbox.helpers.js';
 
 const AUTH_REQUEST_TTL_MS = 24 * 60 * 60 * 1000;
 const FALLBACK_ZOD_SCHEMA = z.record(z.unknown());
@@ -333,7 +334,7 @@ export function createRuntimeBridgeService(deps: RuntimeBridgeDeps) {
         }
         try {
           const execRes = await deps.resilienceExecutor.execute({
-            tenantId: execCtx.tenantId,
+            tenantId: resolveConnectorCircuitTenantId(row, execCtx.tenantId),
             connectorId: row.id,
             timeoutMs: snap.httpSpec?.timeoutMs,
             signal,
@@ -761,16 +762,24 @@ export function createRuntimeBridgeService(deps: RuntimeBridgeDeps) {
           planCode: input.ctx.entitlements?.planCode,
         });
         const requiredPoints = calc.points;
-        const summary = await deps.creditQueryPort.getAccountSummary(input.ctx);
-        // 预检必须扣掉在途冻结和透支，避免冻结占满后仍放行到授权或人工确认。
-        const availablePoints = summary.signedNetAvailablePoints;
+        const spendable = await deps.creditQueryPort.getSpendableSummary(input.ctx);
+        // 预检统一走 getSpendableSummary：扣减在途冻结/透支，并拦截账户冻结态与退款暂停桶
+        const availablePoints = spendable.spendableNetAvailablePoints;
 
-        if (summary.status && summary.status !== 'ACTIVE') {
+        if (spendable.status && spendable.status !== 'ACTIVE') {
           return {
             allowed: false,
             blockReason: 'ACCOUNT_RESTRICTED' as const,
             recoveryAction: '联系管理员',
             message: '账户受限，请联系管理员。',
+          };
+        }
+        if (requiredPoints > availablePoints && spendable.hasRefundPausedBuckets && spendable.totalNetAvailablePoints >= requiredPoints) {
+          return {
+            allowed: false,
+            blockReason: 'ACCOUNT_RESTRICTED' as const,
+            recoveryAction: '联系管理员',
+            message: '当前订阅正在退款处理中，暂不可消耗积分。',
           };
         }
         if (requiredPoints > availablePoints) {
@@ -835,8 +844,8 @@ export function createRuntimeBridgeService(deps: RuntimeBridgeDeps) {
           // 952 AC-24 / BR-11：按真实错误分类返回恢复动作，不把服务异常误报为缺钱，未知金额绝不伪造 0 点
           const code = err instanceof AppError ? err.code : '';
           if (code === 'BILLING_INSUFFICIENT_CREDITS') {
-            const summary = deps.creditQueryPort
-              ? await deps.creditQueryPort.getAccountSummary(input.ctx).catch(() => null)
+            const spendable = deps.creditQueryPort
+              ? await deps.creditQueryPort.getSpendableSummary(input.ctx).catch(() => null)
               : null;
             const rule = deps.pricingService
               ? await deps.pricingService.getActiveMeterByKey(input.meterKey).catch(() => null)
@@ -850,14 +859,15 @@ export function createRuntimeBridgeService(deps: RuntimeBridgeDeps) {
                 }).points
               : undefined;
             const canRecharge = input.ctx.role === 'tenant_owner';
+            const netAvail = spendable?.spendableNetAvailablePoints;
             return {
               ok: false as const,
               ...(typeof requiredPoints === 'number' ? { requiredPoints } : {}),
-              ...(summary ? { availablePoints: summary.availablePoints } : {}),
+              ...(typeof netAvail === 'number' ? { availablePoints: netAvail } : {}),
               blockReason: 'INSUFFICIENT_BALANCE' as const,
               recoveryAction: canRecharge ? '立即充值' : '联系老板',
-              ...(canRecharge && typeof requiredPoints === 'number' && summary
-                ? { a2uiCard: buildCreditInsufficientCard(requiredPoints, summary.availablePoints) }
+              ...(canRecharge && typeof requiredPoints === 'number' && typeof netAvail === 'number'
+                ? { a2uiCard: buildCreditInsufficientCard(requiredPoints, netAvail) }
                 : {}),
               message: '可用积分不足。',
             };

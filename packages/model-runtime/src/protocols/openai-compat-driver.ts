@@ -1,5 +1,6 @@
 import { readStreamEvents } from './stream-events.js';
 import { zodSchema } from 'ai';
+import { AppError } from '@lingshu/shared';
 import type {
   ChatContentPart,
   ChatMessage,
@@ -326,7 +327,14 @@ export async function* streamOpenAiCompatibleChat(
 
   // 传输结束不能证明业务完成。整组校验通过前禁止交出任何工具。
   if (input.signal?.aborted) throw input.signal.reason;
-  if (finishReason === 'length') throw new Error('模型输出达到长度限制');
+  if (finishReason === 'length' || finishReason === 'content_filter') {
+    throw AppError.of({
+      code: finishReason === 'content_filter' ? 'COMPLIANCE_BLOCKED' : 'MODEL_STRUCTURED_OUTPUT_FAILED',
+      httpStatus: 422,
+      message: finishReason === 'content_filter' ? '上游模型触发内容安全截断' : '模型输出达到最大长度限制',
+      retryable: false,
+    });
+  }
   if (finishReason !== (toolAcc.size ? 'tool_calls' : 'stop')) throw new Error('模型流式输出中断');
   if (!toolAcc.size && !hasText) throw new Error('模型未返回正文');
   if (toolAcc.size > 0) {

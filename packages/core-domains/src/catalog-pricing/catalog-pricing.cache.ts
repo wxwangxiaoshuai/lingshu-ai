@@ -162,6 +162,84 @@ return 1
     }
   }
 
+const LUA_SET_VERSIONED_LIST = `
+local listKey = KEYS[1]
+local verKey = KEYS[2]
+local payload = ARGV[1]
+local ttlSec = tonumber(ARGV[2])
+local expectedVer = tonumber(ARGV[3])
+local curVer = tonumber(redis.call('GET', verKey) or '0')
+if curVer ~= expectedVer then
+  return 0
+end
+redis.call('SET', listKey, payload, 'EX', ttlSec)
+return 1
+`;
+
+const LUA_INVALIDATE_WITH_LIST_VERSION = `
+local entityKey = KEYS[1]
+local listKey = KEYS[2]
+local verKey = KEYS[3]
+redis.call('INCR', verKey)
+redis.call('DEL', entityKey, listKey)
+return 1
+`;
+
+  async function readListVersion(verKey: string): Promise<number> {
+    try {
+      const raw = await withRedisTimeout(redis.get(verKey), policy.redisTimeoutMs, 'catalog-pricing:getVer');
+      const n = raw ? Number.parseInt(raw, 10) : 0;
+      return Number.isFinite(n) ? n : 0;
+    } catch {
+      return 0;
+    }
+  }
+
+  async function setVersionedList(
+    listKey: string,
+    verKey: string,
+    value: unknown,
+    expectedVersion?: number,
+  ): Promise<void> {
+    try {
+      if (expectedVersion === undefined) {
+        await setJson(listKey, value);
+        return;
+      }
+      await withRedisTimeout(
+        redis.eval(
+          LUA_SET_VERSIONED_LIST,
+          2,
+          listKey,
+          verKey,
+          JSON.stringify(value),
+          String(CATALOG_PRICING_CACHE_TTL_SECONDS),
+          String(expectedVersion),
+        ),
+        policy.redisTimeoutMs,
+        'catalog-pricing:setVersionedList',
+      );
+    } catch (err) {
+      logger.warn({ err, listKey, cacheName: policy.name }, '写入活跃列表版本化 Redis 缓存失败，已降级忽略');
+    }
+  }
+
+  async function invalidateEntityAndList(entityKey: string, listKey: string, verKey: string): Promise<void> {
+    try {
+      await withRedisTimeout(
+        redis.eval(LUA_INVALIDATE_WITH_LIST_VERSION, 3, entityKey, listKey, verKey),
+        policy.redisTimeoutMs,
+        'catalog-pricing:invalidateVersioned',
+      );
+    } catch (err) {
+      counters.invalidationFailures++;
+      logger.error(
+        { err, entityKey, listKey, verKey, cacheName: policy.name, sensitivity: policy.sensitivity },
+        '主动失效平台目录/计价 Redis 缓存失败或超时，依赖 5 分钟 TTL 收敛（需关注告警）',
+      );
+    }
+  }
+
   return {
     async getSku(skuCode) {
       const hit = await getJson<CatalogSkuEntity>(RedisKeys.catalogSku(skuCode));
@@ -172,8 +250,15 @@ return 1
       const hit = await getJson<CatalogSkuEntity[]>(RedisKeys.catalogActiveList());
       return hit ? hit.map(hydrateSku) : null;
     },
-    setActiveSkus: (list) => setJson(RedisKeys.catalogActiveList(), list),
-    invalidateSku: (skuCode) => delKeys([RedisKeys.catalogSku(skuCode), RedisKeys.catalogActiveList()]),
+    getActiveSkusVersion: () => readListVersion(RedisKeys.catalogActiveListVersion()),
+    setActiveSkus: (list, expectedVersion) =>
+      setVersionedList(RedisKeys.catalogActiveList(), RedisKeys.catalogActiveListVersion(), list, expectedVersion),
+    invalidateSku: (skuCode) =>
+      invalidateEntityAndList(
+        RedisKeys.catalogSku(skuCode),
+        RedisKeys.catalogActiveList(),
+        RedisKeys.catalogActiveListVersion(),
+      ),
 
     async getMeter(meterKey) {
       const hit = await getJson<PricingMeterEntity>(RedisKeys.pricingMeter(meterKey));
@@ -184,9 +269,15 @@ return 1
       const hit = await getJson<PricingMeterEntity[]>(RedisKeys.pricingActiveList());
       return hit ? hit.map(hydrateMeter) : null;
     },
-    setActiveMeters: (list) => setJson(RedisKeys.pricingActiveList(), list),
+    getActiveMetersVersion: () => readListVersion(RedisKeys.pricingActiveListVersion()),
+    setActiveMeters: (list, expectedVersion) =>
+      setVersionedList(RedisKeys.pricingActiveList(), RedisKeys.pricingActiveListVersion(), list, expectedVersion),
     invalidateMeter: (meterKey) =>
-      delKeys([RedisKeys.pricingMeter(meterKey), RedisKeys.pricingActiveList()]),
+      invalidateEntityAndList(
+        RedisKeys.pricingMeter(meterKey),
+        RedisKeys.pricingActiveList(),
+        RedisKeys.pricingActiveListVersion(),
+      ),
 
     getStats(): CacheLifecycleStats {
       return {
