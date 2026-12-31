@@ -1,0 +1,57 @@
+# syntax=docker/dockerfile:1.7
+# 畅营家（cyjhub.com）商业官网独立静态服务镜像（apps/web-site + Nginx）
+#
+# 构建方式（仓库根目录执行）：
+#   docker build -f docker/Dockerfile.website -t lingshu/web-site:latest .
+#   docker build -f docker/Dockerfile.website --build-arg VITE_MERCHANT_APP_ORIGIN=https://beta-merchant.cyjhub.com -t lingshu/web-site:beta .
+
+FROM node:24-slim AS builder
+ENV CI="true"
+ENV PNPM_HOME="/pnpm"
+ENV PATH="$PNPM_HOME:$PATH"
+ENV TZ="Asia/Shanghai"
+RUN corepack enable && corepack prepare pnpm@10.5.2 --activate
+WORKDIR /app
+
+# 拷贝根配置与全部 workspace 成员的 package.json 以满足 pnpm --frozen-lockfile 完整性校验
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml turbo.json tsconfig.base.json ./
+COPY apps/api/package.json apps/api/package.json
+COPY apps/job-worker/package.json apps/job-worker/package.json
+COPY apps/agent-worker/package.json apps/agent-worker/package.json
+COPY apps/web-merchant/package.json apps/web-merchant/package.json
+COPY apps/web-admin/package.json apps/web-admin/package.json
+COPY apps/web-site/package.json apps/web-site/package.json
+COPY apps/desktop-agent/package.json apps/desktop-agent/package.json
+COPY packages/shared/package.json packages/shared/package.json
+COPY packages/db/package.json packages/db/package.json
+COPY packages/redis/package.json packages/redis/package.json
+COPY packages/billing/package.json packages/billing/package.json
+COPY packages/compliance/package.json packages/compliance/package.json
+COPY packages/capability-hub/package.json packages/capability-hub/package.json
+COPY packages/kb/package.json packages/kb/package.json
+COPY packages/model-runtime/package.json packages/model-runtime/package.json
+COPY packages/agent-runtime/package.json packages/agent-runtime/package.json
+COPY packages/core-domains/package.json packages/core-domains/package.json
+COPY packages/ui/package.json packages/ui/package.json
+
+RUN --mount=type=cache,id=lingshu-pnpm-store,target=/pnpm/store \
+    pnpm install --frozen-lockfile --ignore-scripts --filter @lingshu/web-site...
+
+# 仅拷贝官网源码及 @lingshu/ui 自托管字体目录，避免触发无关包编译
+COPY packages/ui/src/fonts/harmonyos-sans-sc ./packages/ui/src/fonts/harmonyos-sans-sc
+COPY apps/web-site ./apps/web-site
+
+ARG VITE_MERCHANT_APP_ORIGIN=https://merchant.cyjhub.com
+ENV VITE_MERCHANT_APP_ORIGIN=${VITE_MERCHANT_APP_ORIGIN}
+
+# 仅构建 @lingshu/web-site 本身（不带 ...），由 Vite 将字体与全部静态资产打包自托管
+RUN pnpm --filter @lingshu/web-site build
+
+FROM nginx:1.27-alpine AS runtime
+RUN rm -rf /usr/share/nginx/html/*
+COPY --from=builder /app/apps/web-site/dist /usr/share/nginx/html
+COPY docker/nginx/website.conf /etc/nginx/conf.d/default.conf
+
+EXPOSE 80
+HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
+  CMD wget -qO- http://127.0.0.1/healthz >/dev/null 2>&1 || exit 1

@@ -1,0 +1,276 @@
+/* 同屏布局只设最小高度。放大字号、打开更多权益时，使用页面本身的滚动条。 */
+.explore {position:absolute;bottom:clamp(10px,3vh,42px);left:50%;translate:-50%;display:flex;align-items:center;gap:8px;min-height:44px;color:var(--secondary);font-size:14px}
+.explore svg {color:var(--brand);transition:translate .24s}
+.explore:hover svg {translate:0 4px}
+@media(min-width:961px) {
+  .intro {padding-block:60px 82px}
+  h1 {font-size:clamp(48px,min(5.6vw,9.7vh),90px)}
+  .art {width:min(61%,max(530px,104vh));right:-7%}
+  .coverage {padding-block:24px}
+  .coverage .copy p {line-height:1.95}
+  #purposes {margin-bottom:clamp(16px,3.6vh,48px)}
+  #purposes button {min-height:clamp(48px,6.6vh,64px)}
+  #destinations button {gap:14px}
+  #destinations span {width:clamp(44px,min(5vw,6.8vh),62px);border-radius:28%}
+  #destinations span:after {border-radius:30%}
+  .explain {margin-top:clamp(16px,3.6vh,48px);min-height:76px;font-size:15px;padding:12px 20px}
+  .day-heading {height:clamp(64px,9vh,96px)}
+  .street {height:clamp(186px,min(32vh,25vw),380px)}
+  .geo-switch button,.desk-bar .btn,.review-actions .btn,.perks .btn {min-height:44px}
+  .plan-cards,.profile,.workbench {flex:none}
+  .brief {justify-content:center}
+  .desk {min-height:clamp(358px,43vh,480px)}
+  #studio {padding-block:clamp(24px,calc(12vh - 74px),72px)}
+  #studio .section-sub {margin-bottom:clamp(8px,calc(6vh - 40px),22px)}
+  #industries {margin-bottom:clamp(12px,calc(8vh - 50px),30px)}
+  #studio h2,#squad h2,#pricing h2 {margin-block:clamp(6px,calc(5vh - 33px),18px)}
+  #squad .section-sub,#pricing .section-sub {margin-bottom:clamp(12px,calc(8vh - 48px),38px)}
+  .faq-list summary {padding-block:clamp(12px,calc(4vh - 17px),22px)}
+  .closing .actions {margin-block:clamp(16px,calc(5vh - 20px),26px) 10px}
+}
+
+/* 笔记本优先展示可操作的样稿、全部员工和购买条件。 */
+@media(min-width:961px) and (max-height:950px) {
+  #studio,#pricing,#squad .block {padding-block:clamp(18px,calc(10vh - 54px),40px)}
+  .wb-chrome {padding-block:6px}
+  .demo {padding-block:clamp(12px,calc(6vh - 32px),24px)}
+  .desk {padding-block:16px;min-height:clamp(320px,calc(43vh - 10px),396px)}
+  .goal-bubble {margin-bottom:14px;padding-block:12px}
+  #steps button {padding-block:7px}
+  .desk .by {padding-bottom:10px}
+  #delivery {margin-block:10px}
+  .headline,#graph,#delivery>p {margin-bottom:10px}
+  .draft .headline,#graph {padding-block:8px}
+  .desk-bar {padding-top:10px}
+  #people {margin-top:clamp(22px,calc(18vh - 110px),54px)}
+  .plan-card {padding-block:clamp(16px,calc(7vh - 34px),28px) 18px}
+  .plan-features {padding-block:16px 18px}
+  .plan-features li+li {margin-top:clamp(10px,calc(5vh - 27px),17px)}
+  .price {line-height:1.35}
+}
+@media(min-width:961px) and (max-height:840px) {
+  #studio h2,#squad h2,#pricing h2 {font-size:clamp(32px,4.9vh,40px)}
+  #industries button {padding-block:8px}
+  .demo {padding-inline:22px}
+  .demo-hint {margin-top:10px}
+  .goal-bubble {margin-bottom:10px;padding-block:10px}
+  .brief h3 {font-size:clamp(17px,1.46vw,20px)}
+  #steps button {padding-block:4px}
+  .rail-label {margin-bottom:6px}
+  .desk {min-height:max(342px,calc(43vh - 10px));padding:12px 20px}
+  .artwork {width:42px}
+  .note {padding-block:6px}
+  .conversation>p {padding:10px 14px}
+  #delivery>p {line-height:1.65}
+  .profile {min-height:308px}
+  #face {max-width:35vh}
+  .prompt {margin-block:10px}
+  .handoff {margin-top:8px;padding-top:6px}
+  .bio h3 {margin-block:5px}
+  #people button {gap:6px;padding-block:6px}
+  #people canvas {width:54px;height:54px}
+  .plan-head h3 {margin-block:4px}
+  .plan-card {padding-block:20px 18px}
+  .capacity {width:min(32%,108px);top:12px}
+  .price {margin-bottom:8px;font-size:34px}
+  .plan-features {padding-block:16px 18px}
+}
+@media(min-width:961px) and (max-height:760px) {
+  .intro {padding-block:44px 68px}
+  .explore {bottom:8px}
+  #studio,#pricing,#squad .block {padding-block:16px}
+  #industries {margin-bottom:12px}
+  .wb-chrome {padding-block:4px}
+  .desk .by {padding-bottom:6px}
+  #delivery {margin-block:8px}
+  .headline,#graph,#delivery>p {margin-bottom:8px}
+  #graph {padding-block:6px}
+  .desk-bar {padding-top:8px}
+  .desk {min-height:325px}
+  .plan-head h3 {font-size:19px}
+  .price {line-height:1.2;font-size:32px}
+  .perks small {margin-top:7px}
+  .outro {gap:20px;padding-block:18px}
+  .closing {padding-block:22px}
+  .closing h2 {font-size:32px}
+}
+
+@media(min-width:961px) and (max-height:710px) {
+  #studio .eyebrow,#pricing .eyebrow,#squad .eyebrow {display:none}
+  #studio,#pricing,#squad .block {padding-block:12px}
+  #studio h2,#pricing h2,#squad h2 {margin-top:0}
+  #industries {margin-bottom:10px}
+  #studio .section-sub {margin-bottom:4px;line-height:1.5}
+  .desk {min-height:322px}
+  .demo-hint {margin-top:6px}
+  .demo {padding-block:10px}
+  .desk .by canvas {width:40px;height:40px}
+  #people {margin-top:18px}
+  .plan-card {padding-block:14px}
+  .pricing-note {margin-top:14px}
+  .plan-features li+li {margin-top:6px}
+  .faq-list summary {padding-block:10px}
+  .faq-list p {padding-bottom:10px}
+  .closing .actions {margin-block:12px 6px}
+  .closing h2 {margin-bottom:8px}
+  .outro {padding-block:15px}
+}
+
+@media(min-width:961px) and (max-height:639px) {
+  :root {--bar:58px}
+  .intro {padding-block:32px 54px}
+  .coverage {padding-block:16px}
+  #vision {padding-block:12px}
+  #studio .section-sub,#squad .section-sub {display:none}
+  #studio h2,#squad h2 {margin-bottom:12px}
+  .day {margin-top:15px}
+  .profile {min-height:292px}
+  .closing h2 br {display:none}
+  .closing h2 {font-size:28px}
+  .plan-head>div:first-child {display:flex;gap:10px;align-items:center;flex-direction:row-reverse;justify-content:flex-end}
+  .capacity {width:70px;top:16px}
+  #pricing .section-sub {margin-bottom:6px}
+}
+
+/* 大屏放大主视觉和内容间距，给标题与演示留出相近的视觉分量。 */
+@media(min-width:1280px) and (min-height:990px) {
+  .wrap {width:min(88%,clamp(1360px,78vw,1570px))}
+  .intro {padding-block:72px}
+  .stage .intro .lead {font-size:20px}
+  .stage .intro .example {font-size:24px}
+  .eyebrow,.kicker,.hero-proof,.demo-hint,.pricing-note,.perks small {font-size:14px}
+  #studio,#pricing {padding-block:clamp(28px,calc(12vh - 90px),72px)}
+  .art {width:64%;right:-9%}
+  .intro .lead,.copy p,.section-sub {font-size:18px}
+  .intro .actions {margin-top:36px}
+  h2 {font-size:clamp(44px,4.7vh,54px)}
+  .day {max-width:1300px}
+  .moment canvas {width:66px;height:66px}
+  .day-task,.moment p {font-size:18px}
+  .day-task span,.moment strong,.moment time {font-size:15px}
+  #purposes button,#destinations button,.explain {font-size:16px}
+  .demo {padding:32px 38px}
+  #steps button {padding-block:13px}
+  #delivery>p,.geo-body p,.answer {font-size:17px}
+  .geo-body {padding:36px 38px 30px}
+  .geo-body h3 {font-size:21px}
+  .geo-body p,#geoChecks {margin-block:18px}
+  #geoChecks,.engines li {font-size:16px}
+  .engines {margin-top:26px}
+  .engines span {width:36px}
+  #geoCrew {padding:14px 36px;font-size:16px}
+  .profile {max-width:1160px;min-height:380px}
+  #face {max-width:358px}
+  #people canvas {width:74px;height:74px}
+  .bio p {font-size:17px}
+  .safety-pillars {gap:26px}
+  .safety-pillars span,.advice p,.plan-features li {font-size:16px}
+  .sheet {padding:36px}
+  .advice {margin-block:26px}
+  .review-actions {margin-top:28px}
+  .plan-features li+li {margin-top:22px}
+}
+
+/* 手机与竖屏平板按阅读顺序排列，折叠状态也保留价格、限制和下一步。 */
+@media(max-width:960px) {
+  .explore {display:none}
+  #studio,#pricing,#squad .block,#vision {padding-block:clamp(20px,calc(9vh - 54px),52px)}
+  #studio .section-sub,#squad .section-sub,#pricing .section-sub {margin-bottom:12px}
+  .geo-grid {padding-block:30px}
+  .profile {min-height:332px}
+  .geo-grid .copy h2,#vision h2 {margin-block:10px}
+  .plan-features {gap:10px;padding-block:14px}
+  .plan-head {padding-block:10px}
+  .plan-cards {gap:10px}
+  .perks {padding-bottom:12px}
+  .perks .btn {min-height:44px}
+  .safety-pillars {gap:12px}
+  .safety-pillars li+li:before {height:16px}
+  #vision {gap:16px}
+  .safety-pillars {margin-bottom:4px}
+}
+@media(min-width:721px) and (max-width:960px) {
+  .coverage {gap:clamp(18px,4vh,42px);padding-block:22px}
+  #destinations span {width:54px}
+  .explain {margin-top:32px;min-height:74px}
+  .desk {min-height:391px}
+  #industries {grid-template-columns:repeat(9,1fr)}
+  #industries button {font-size:14px}
+  .art {width:min(88%,max(380px,calc(112vh - 550px)))}
+  .moment {--row:clamp(108px,16vh,170px)}
+}
+@media(max-width:660px) {
+  .coverage .copy p {font-size:14px}
+  #studio .section-sub,#pricing .section-sub {font-size:14px}
+  #industries {display:flex;flex-wrap:wrap;margin-bottom:12px}
+  #industries button {width:20%;font-size:clamp(12px,3.4vw,14px);padding-inline:0}
+  #studio h2,#pricing h2 {margin-block:8px}
+  .demo {gap:10px;padding:10px;min-height:455px;grid-template-rows:auto 1fr}
+  .goal-bubble {margin-bottom:8px}
+  .desk {padding:10px;min-height:0}
+  .desk .by {padding-bottom:6px}
+  .draft .headline {padding:8px 10px}
+  .conversation>p {padding:10px}
+  .conversation h3 {font-size:14px;padding:6px 10px}
+  #delivery>p {line-height:1.65;margin-bottom:8px}
+  .note {padding:6px;line-height:1.55}
+  .geo-grid .copy p {font-size:14px}
+  .geo-body {padding:15px}
+  #geoChecks {margin-block:10px}
+  .geo-body p {margin-block:10px}
+  .demo-hint {margin-top:10px}
+  #delivery {margin-block:8px}
+  .desk-bar {padding-top:8px}
+  .desk-bar .btn {min-height:44px}
+  #toSearch {gap:2px}
+  .geo-grid {gap:14px}
+  #vision .copy p {display:none}
+  .review {padding-block:14px}
+  .meta {margin-block:12px 8px}
+  .advice {margin-block:12px}
+  .source {padding-block:8px}
+  .review-actions {margin-top:10px}
+  .safety-pillars {gap:8px}
+  .plan-features {gap:10px;padding-block:12px 14px}
+  .pricing-note {font-size:12px}
+}
+@media(max-width:420px) {
+  .perks small {margin-top:6px}
+  .plan-card {padding-inline:12px}
+  .plan-head {padding-block:10px}
+}
+@media(max-width:580px) {
+  .review-actions {display:grid;grid-template-columns:auto 1fr;grid-template-rows:44px auto;gap:0;margin-top:2px}
+  #approve {grid-column:1/-1;grid-row:2;height:44px}
+  #original {min-height:44px}
+  .safety-pillars span {font-size:13px}
+  .faq-list summary {padding-block:12px}
+  .faq-list p {padding-bottom:12px;line-height:1.65}
+  .closing {padding:24px 20px 66px}
+  .closing:before {top:89%}
+  .closing:after {background-position:100% calc(100% + 24px);mask-image:linear-gradient(transparent 65%,#000 87%)}
+  .outro {padding-block:16px;gap:18px}
+}
+@media(max-width:420px) and (max-height:860px) {
+  #studio>.eyebrow {display:none}
+  #studio>.section-sub {margin-bottom:6px}
+  #studio {padding-block:10px 20px}
+  .geo-grid {padding-block:24px}
+  .street {height:166px}
+}
+@media(max-width:380px) {
+  .geo-grid .copy h2 {font-size:23px}
+  .geo-body small {font-size:12px}
+  .meta {gap:4px 10px}
+  #vision br {display:none}
+  #vision h2 {font-size:23px}
+  #vision {gap:12px}
+  .sheet {padding:13px}
+  #ad {font-size:17px}
+  .geo-body h3 {font-size:14px}
+  #geoSnippet {min-height:3.5em}
+  #pricing,#vision {padding-block:15px}
+  .plan-cards {gap:7px}
+  .plan-features {gap:7px}
+  .plan-head {padding-block:9px}
+}

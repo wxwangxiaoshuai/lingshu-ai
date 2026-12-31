@@ -1,0 +1,290 @@
+/* 行业演示的操作与工作台示例分区，保持切换时的阅读位置。 */
+#studio .section-sub {margin-bottom:16px}
+#industries {display:flex;justify-content:center;flex-wrap:wrap;position:relative;gap:8px clamp(12px,1.8vw,28px);margin-bottom:24px;border-bottom:1px solid var(--line)}
+#industries button {min-height:44px;padding:12px 4px;color:var(--secondary);font-size:15px;font-weight:500;border-bottom:2px solid transparent;margin-bottom:-1px}
+#industries button:hover,#industries [aria-selected=true] {color:var(--action);border-color:var(--signal);font-weight:600}
+
+.workbench {border-radius:16px;border:1px solid var(--line);background:white;box-shadow:var(--shadow);overflow:hidden;text-align:left}
+.wb-chrome {display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 20px;background:#f8fbff;border-bottom:1px solid var(--line)}
+.wb-dots {display:flex;gap:7px}
+.wb-dots i {width:10px;height:10px;border-radius:50%;background:var(--edge)}
+.wb-title {display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;color:var(--ink)}
+.wb-title svg {width:20px;height:20px}
+.wb-pill {display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:500;color:var(--secondary);padding:4px 10px;border-radius:999px;background:white;border:1px solid var(--line)}
+.wb-pill i {width:7px;height:7px;border-radius:50%;background:var(--accent)}
+
+.demo {position:relative;display:grid;grid-template-columns:39% 57%;gap:4%;padding:24px 30px;align-items:stretch;
+  background:radial-gradient(ellipse at 95% 100%,#c6faf4,transparent 42%),linear-gradient(120deg,#f9fcff,#e5f3ff)}
+.brief {display:flex;flex-direction:column}
+.goal-bubble {background:white;border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin-bottom:22px}
+.goal-bubble span {display:inline-block}
+.goal-bubble small {display:block;font-size:12px;font-weight:600;color:var(--action);margin-bottom:6px}
+.brief h3 {text-wrap:wrap;font-size:clamp(18px,1.65vw,23px);line-height:1.5;margin:0;letter-spacing:-.02em;color:var(--ink)}
+.rail-label {font-size:12px;font-weight:600;color:var(--muted);letter-spacing:.06em;margin-bottom:10px}
+
+#steps {display:grid;position:relative;gap:4px}
+#steps:before {content:"";position:absolute;inset:24px auto 24px 23px;width:1.5px;background:#b7d9fb}
+#steps button {position:relative;display:flex;align-items:center;gap:14px;padding:10px 12px 10px 0;text-align:left;color:var(--secondary);border-radius:10px}
+#steps canvas {width:46px;height:46px;border-radius:50%;background:white;border:1.5px solid var(--edge);padding:2px;position:relative;z-index:1;flex:none}
+#steps .step-text {display:flex;flex-direction:column;gap:2px}
+#steps .step-title {font-size:15px;font-weight:600;color:var(--ink)}
+#steps small {display:block;font-size:12px;font-weight:400;color:var(--muted)}
+#steps .step-status {margin-left:auto;font-size:12px;font-weight:600;padding:3px 8px;border-radius:999px;background:rgb(255 255 255 / .75);color:var(--muted);border:1px solid var(--line)}
+#steps [aria-selected=true] .step-title,#steps button:hover .step-title {color:var(--action)}
+#steps [aria-selected=true] canvas {border-color:var(--signal);box-shadow:0 0 0 4px #0085ff1c}
+#steps [aria-selected=true] .step-status {background:var(--selected);color:var(--action);border-color:#9ecbfb}
+#steps [data-done="true"] .step-status {background:var(--green-soft);color:var(--green);border-color:#bcead8}
+
+.desk,.sheet {border-radius:12px;background:white;padding:24px 26px;border:1px solid var(--line);box-shadow:var(--shadow-soft)}
+.desk {display:flex;flex-direction:column;min-height:382px;position:relative}
+.by {gap:12px;padding-bottom:14px;border-bottom:1px solid var(--line)}
+.by canvas {width:46px;height:46px}
+.by strong {display:block;font-size:15px;color:var(--ink)}
+.by small {display:block;font-size:12px}
+.channel-badge {margin-left:auto;font-size:12px;font-weight:600;color:var(--action);background:var(--selected);padding:4px 10px;border-radius:999px;white-space:nowrap}
+
+#delivery {margin:14px 0;flex:1;display:flex;flex-direction:column;justify-content:space-between}
+.headline {display:flex;align-items:center;justify-content:space-between;gap:14px;margin-bottom:14px}
+.headline h3 {font-size:clamp(18px,1.45vw,21px);line-height:1.45;letter-spacing:-.02em}
+.draft .headline {padding:12px 16px;background:linear-gradient(110deg,var(--mist),var(--selected) 65%,#dffaf6);border:1px solid #d5e8fb;border-radius:10px}
+.artwork {position:relative;flex:none;display:grid;place-items:center;width:54px;aspect-ratio:1;border-radius:12px;background:white;border:1px solid var(--line);color:var(--action)}
+.artwork svg {width:68%;height:68%;stroke-width:2.1px}
+.artwork svg path {fill:#0085ff0c}
+#delivery:not(.draft) .artwork {display:none}
+#delivery>p {font-size:15px;line-height:1.8;color:var(--secondary)}
+
+#delivery>p {margin-bottom:14px}
+.note,.answer {display:flex;align-items:flex-start;gap:8px;line-height:1.7}
+.note {padding:10px 12px;border-radius:8px;background:var(--mist);border:1px solid var(--line);color:var(--secondary);font-size:13px}
+.note svg,.answer svg,.by svg {color:var(--brand);margin-top:2px;width:16px;height:16px}
+
+.desk-bar {display:flex;justify-content:flex-end;gap:10px;border-top:1px solid var(--line);padding-top:14px}
+.desk-bar .btn {font-size:14px;padding-inline:16px}
+.demo-hint {display:block;margin-top:17px}
+#industries button:focus-visible,#steps button:focus-visible,#people button:focus-visible {outline-offset:-2px}
+.conversation h3,.prompt {font-size:15px;background:var(--selected);color:var(--ink);width:fit-content;border-radius:12px 12px 3px 12px;margin-left:auto;padding:10px 15px;font-weight:500}
+.conversation {padding-top:4px}
+.conversation>p {background:#f8fbff;border:1px solid var(--line);border-radius:3px 12px 12px 12px;padding:14px 16px}
+.report .headline {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+#graph {display:flex;align-items:center;gap:6%;padding:14px 18px;border-radius:10px;background:var(--mist);border:1px solid var(--line);margin-bottom:14px}
+#graph div {font-size:13px;color:var(--secondary)}
+#graph b {display:block;font-size:32px;line-height:1.25;color:var(--ink)}
+#graph small {font-size:14px;margin-left:4px;font-weight:500;color:inherit}
+#graph div:nth-child(3) b {color:var(--action)}
+#graph svg {color:var(--muted)}
+@property --sweep {syntax:"<angle>";initial-value:0deg;inherits:false}
+@keyframes measure {from {--sweep:0deg} to {--sweep:var(--portion)}}
+#graph i {--sweep:var(--portion);animation:measure .52s ease-out;width:60px;aspect-ratio:1;margin-left:auto;border-radius:50%;background:conic-gradient(var(--brand),#00a9bd var(--sweep),var(--selected) 0);mask:radial-gradient(closest-side,transparent 72%,black 75%)}
+
+
+/* 用统一的街区模型展示门店，切换前后保留同一位置。 */
+.geo-band {position:relative;isolation:isolate;background:linear-gradient(white,#fff0 18% 78%,white),radial-gradient(ellipse at 100% 46%,#c1fbf2,transparent 52%),linear-gradient(115deg,#f6fbff,#d7efff)}
+.geo-grid {position:relative;z-index:1}
+.geo-grid {display:grid;grid-template-columns:39% 55%;grid-template-rows:1fr auto auto 1fr;column-gap:6%;text-align:left}
+.geo-grid .copy {grid-area:2/1}
+.geo-grid .copy p {text-wrap:balance}
+.engines,.engines li,.engines span {display:flex;align-items:center}
+.engines {margin-top:20px;gap:clamp(12px,1.7vw,28px);flex-wrap:wrap}
+.engines li {gap:8px;font-size:15px;font-weight:500}
+.engines span {background:var(--badge);width:30px;aspect-ratio:1;border-radius:28%;box-shadow:0 6px 12px -7px var(--badge)}
+.engines svg {width:100%;height:100%;stroke:#fff;stroke-width:5}
+.geo-actions {grid-area:3/1;display:grid;justify-items:start;gap:12px;margin-top:26px}
+.geo-card {grid-area:1/2/5;align-self:center;overflow:hidden;border-radius:20px;background:white;box-shadow:0 26px 62px -21px #0668b63d,0 0 0 5px #ffffff73}
+.street {position:relative;isolation:isolate;overflow:hidden;height:clamp(198px,16vw,240px);background:#c9e7ff}
+.district {position:absolute;inset:0;background:url("district.svg") center / cover;transition:filter .4s}
+[data-state="before"] .district {filter:saturate(.28) brightness(1.03)}
+.geo-switch {display:flex;position:absolute;z-index:2;left:18px;bottom:16px;gap:2px;background:#fffffff5;padding:4px;border-radius:11px;box-shadow:0 2px 10px #00438518}
+.geo-switch button {font-size:14px;font-weight:600;min-height:42px;padding:7px 14px;border-radius:7px;color:var(--secondary)}
+.geo-switch [aria-pressed=true] {background:var(--selected);color:var(--action)}
+#geoPin {position:absolute;display:flex;align-items:center;gap:4px;color:white;font-size:14px;background:var(--brand);padding:8px 13px;border-radius:24px;box-shadow:0 6px 16px #0053a636;left:50%;bottom:72%;transform:translateX(-50%);white-space:nowrap}
+#geoPin:after,#geoPin:before {content:"";position:absolute;top:100%;left:50%;transform:translateX(-50%)}
+#geoPin:before {height:21px;width:2px;background:linear-gradient(var(--brand),white)}
+#geoPin:after {margin-top:16px;width:9px;height:9px;background:var(--signal);border-radius:50%;border:2px solid white;box-shadow:0 0 0 7px #ffffff82,0 0 0 14px #0085ff36}
+[data-state=before] #geoPin {background:white;color:var(--secondary);outline:1px dashed var(--muted)}
+[data-state=before] #geoPin:after {background:var(--muted);box-shadow:0 0 0 6px #ffffff65}
+
+.geo-body {padding:24px 30px 18px}
+.geo-body h3 {display:flex;align-items:center;gap:9px;font-size:18px;line-height:1.5}
+.geo-body svg {color:var(--brand)}
+.geo-body p {font-size:15px;line-height:1.75;margin:12px 0;text-wrap:pretty;max-width:34em;min-height:3.5em}
+#geoChecks {display:flex;gap:18px;flex-wrap:wrap;margin:12px 0;font-size:14px;color:var(--ink)}
+#geoChecks li {display:flex;align-items:center;gap:6px}
+#geoChecks li:before {content:"✓";display:grid;place-items:center;border-radius:50%;width:18px;height:18px;font-weight:600;color:var(--green);background:var(--green-soft)}
+[data-state=before] #geoChecks li:before {content:"?";background:var(--amber-soft);color:#a35600}
+#geoCrew {display:flex;align-items:center;gap:10px;border-top:1px solid var(--line);padding:10px 30px;font-size:14px;font-weight:600;color:var(--action)}
+#geoCrew canvas {width:38px;height:38px}
+#geoCrew svg {margin-left:auto;transition:transform .25s}
+#geoCrew:hover svg {transform:translateX(5px)}
+#geoCrew:focus-visible {outline-offset:-4px}
+
+/* 员工图鉴沿用首屏的星轨和玻璃底座。 */
+#squad {overflow:clip;background:radial-gradient(ellipse at 30% 50%,#ddf4ff,transparent 50%),linear-gradient(180deg,white,#f3faff)}
+#squad .block {display:flex;flex-direction:column;justify-content:center}
+.profile {position:relative;display:grid;grid-template-columns:41% 53%;gap:6%;max-width:1080px;margin:0 auto;align-items:center;text-align:left;width:100%;min-height:340px}
+.portrait {position:relative;isolation:isolate;background:radial-gradient(closest-side,#bdeeff,transparent);text-align:center}
+.traces {position:absolute;overflow:visible;inset:0;width:100%;height:100%;stroke:#90c9fe;stroke-width:1.2}
+.traces circle {fill:var(--signal);stroke:white;stroke-width:2.4}
+.traces circle:nth-of-type(2) {fill:var(--accent)}
+.platform {position:absolute;inset:74% 6% -2%;z-index:-1;border-radius:50%;border:1px solid #96cdff;background:linear-gradient(#ecfbff,#d7efff);box-shadow:inset 0 -4px 4px #90d2ff85,0 5px 0 #c4eaff,0 7px 0 white,0 17px 32px -9px #168eea45}
+.platform:before,.platform:after,.platform i {content:"";position:absolute;border-radius:50%}
+.platform:before {inset:7% 3%;border:1px dashed #8bc1fe}
+.platform:after {inset:18% 11%;border:2px solid white;background:radial-gradient(ellipse,#53b0ec4d,#d2f3ff 55%,#f7fbff);box-shadow:0 2px 5px #0085ff57,0 0 10px white}
+.platform i {inset:46% 27% 10%;background:#088ae0;filter:blur(17px)}
+#face {position:relative;width:74%;max-width:300px;aspect-ratio:1;vertical-align:middle}
+
+.role-group-tag {display:inline-block;font-size:12px;font-weight:600;padding:3px 9px;border-radius:999px;background:var(--selected);color:var(--action)}
+.bio h3 {font-size:30px;margin:8px 0 10px}
+
+.prompt {margin:18px 0 12px auto;background:white;box-shadow:var(--shadow-soft);border:1px solid #cee4f9;line-height:1.55}
+.answer {font-size:15px;color:var(--ink);min-height:3.4em}
+.answer svg {margin-top:5px}
+.handoff,#partners,#partners button {display:flex;align-items:center}
+.handoff {gap:12px;margin-top:12px;padding-top:12px;border-top:1px solid #d2e6f8;font-size:13px;color:var(--muted);white-space:nowrap}
+#partners {flex-wrap:wrap;gap:2px 16px}
+#partners button {gap:4px;color:var(--action);min-height:44px;font-weight:600}
+#partners button:hover {text-decoration:underline}
+#partners canvas {width:30px;height:30px}
+#people {display:grid;order:1;grid-template-columns:repeat(8,1fr);margin-top:clamp(24px,calc(15vh - 90px),74px)}
+#people button {display:grid;isolation:isolate;justify-items:center;gap:8px;position:relative;padding:10px 0}
+#people button+button:before {content:"";position:absolute;inset:18% auto 18% 0;width:1px;background:linear-gradient(transparent,#cde2fa,transparent)}
+#people canvas {width:62px;height:62px;transition:transform .24s;filter:drop-shadow(0 5px 6px #1258aa21)}
+#people .person-info {display:grid;gap:1px}
+.person-name {font-size:15px;font-weight:600}
+.person-duty {font-size:13px;color:var(--muted)}
+#people [aria-selected=true]:after {content:"";position:absolute;z-index:-1;top:44%;width:76px;height:20px;background:#d8f7ff;border-radius:50%;box-shadow:0 0 0 1px white,0 2px 0 1px #86d2ff,0 3px 12px #0085ff78,inset 0 1px 9px #28b6ff75}
+#people [aria-selected=true]:after {animation:activate .35s ease-out}
+@keyframes activate {from {opacity:0;transform:scale(.65)}}
+#people button:hover canvas,#people [aria-selected=true] canvas {transform:translateY(-5px)}
+#people [aria-selected=true] .person-name {color:var(--action)}
+/* 高屏让演示内容本身占据更多画面。员工、交付物和咨询示例维持同一阅读顺序。 */
+@media(min-width:1400px) and (min-height:1030px) {
+  .desk .by canvas,#steps canvas {width:54px;height:54px}
+  .demo #steps:before {left:31px}
+  #steps .step-title,.by strong {font-size:17px}
+  .draft .headline {padding:18px 22px}
+  .headline h3 {font-size:23px}
+  #delivery>p {max-width:36em}
+  .note {font-size:15px;padding:14px}
+  .desk-bar .btn {font-size:15px;padding-inline:20px}
+  .goal-bubble {padding:20px;margin-bottom:26px}
+  .brief h3 {font-size:25px}
+  .bio .prompt,.bio .answer {font-size:17px}
+  .handoff {margin-top:20px;padding-top:18px;font-size:15px}
+}
+@media(min-width:961px) and (max-aspect-ratio:1/1) and (min-height:1100px) {
+  .geo-grid {display:flex;flex-direction:column;align-items:center;justify-content:center;gap:clamp(24px,calc(8vh - 64px),38px);padding-block:32px}
+  .geo-grid .copy {text-align:center}
+  .geo-grid br {display:none}
+  .geo-grid .eyebrow,.engines {justify-content:center}
+  .geo-grid .copy p {max-width:none}
+  .geo-card {width:min(90%,760px)}
+  .geo-actions {margin-top:0;justify-items:center}
+  .geo-body {padding:32px 42px}
+  .geo-body h3 {font-size:21px}
+  .geo-body p {font-size:18px}
+  #geoChecks {font-size:16px}
+  .demo .desk {min-height:490px}
+  .profile {min-height:420px}
+  #people {margin-top:74px}
+}
+@media(max-width:1100px) {
+  .demo {grid-template-columns:40% 57%;gap:3%;padding:22px}
+  .geo-grid {grid-template-columns:38% 57%;column-gap:5%}
+  #industries {gap:6px 16px}
+  .bio p,.answer {font-size:14px;text-wrap:balance}
+}
+@media(max-width:960px) {
+  #industries {display:grid;grid-template-columns:repeat(3,1fr);gap:0;margin-bottom:14px}
+  #industries button {padding:10px 0;font-size:14px}
+  .demo {grid-template-columns:1fr;gap:12px;padding:16px}
+  .wb-chrome {padding:8px 14px}
+  .goal-bubble span {display:inline}
+  .wb-dots,.rail-label,.goal-bubble small,#steps:before,#steps canvas,#steps small,#steps .step-status {display:none}
+  .goal-bubble {margin-bottom:12px;background:none;border:none;padding:0}
+  .goal-bubble h3 {font-size:17px}
+  #steps {grid-template-columns:repeat(3,1fr);gap:6px}
+  #steps button {justify-content:center;padding:10px 4px;background:rgb(255 255 255 / .75);border:1px solid var(--line);border-radius:8px}
+  #steps [aria-selected=true] {background:white;border-color:var(--signal)}
+  #steps .step-title {font-size:13px;text-align:center}
+  .desk {padding:18px;min-height:338px}
+  .geo-grid {display:flex;flex-direction:column;justify-content:center;gap:22px;align-items:center}
+  .geo-grid .copy {text-align:center}
+  .engines {justify-content:center;gap:18px;margin-top:14px}
+  .engines li {font-size:13px;gap:5px}
+  .engines span {width:24px}
+  .geo-grid br {display:none}
+  .geo-grid .eyebrow {justify-content:center}
+  .geo-grid p {margin-bottom:0}
+  .geo-grid .copy p {max-width:26em}
+  .geo-card {width:min(100%,600px)}
+  .geo-actions {margin-top:0;justify-items:center}
+  .profile {grid-template-columns:34% 63%;gap:3%;min-height:0}
+  #people {order:0;grid-template-columns:repeat(4,1fr);margin:0 0 28px}
+  #people button {gap:4px;padding:8px 0}
+  #people canvas {width:48px;height:48px}
+  #people [aria-selected=true]:after {width:56px;height:15px;top:51%}
+  #people .person-duty {display:none}
+  .person-name {font-size:13px}
+}
+@media(max-width:660px) {
+  .section-sub,.copy p {text-wrap:balance}
+  .wb-pill {padding:0;background:none;border:none;white-space:nowrap}
+  .wb-title {font-size:12px;gap:4px}
+  .wb-title svg {width:18px}
+  .desk {padding:14px}
+  .by {gap:8px;padding-bottom:10px}
+  .by canvas {width:36px;height:36px}
+  .by small,.channel-badge {font-size:12px}
+  .channel-badge {padding:3px 7px}
+  .demo {padding:12px}
+  .goal-bubble h3 {font-size:15px}
+  #delivery {margin:12px 0}
+  .draft .headline {padding:10px 12px}
+  .headline {gap:8px;margin-bottom:10px}
+  .headline h3 {font-size:16px}
+  #delivery>p {font-size:14px}
+  .note {padding:8px}
+  .artwork {width:44px}
+  .desk-bar {padding-top:12px;justify-content:space-between}
+  .desk-bar .btn {font-size:13px;padding-inline:10px}
+  #graph {padding:12px}
+  #graph b {font-size:26px}
+  #graph i {width:46px}
+  .demo-hint {font-size:12px;margin-top:12px}
+  .geo-body {padding:18px}
+  .engines {margin-top:12px}
+  .engines span {width:22px}
+  .geo-body h3 {font-size:16px}
+  .geo-body p {font-size:14px;min-height:3.5em}
+  .geo-body small {font-size:12px}
+  .street {height:186px}
+  .geo-switch {bottom:8px;left:10px;padding:2px}
+  .geo-switch button {font-size:13px;padding-inline:10px}
+  #geoPin {bottom:68%;padding:6px 10px;font-size:13px}
+  #geoChecks {gap:6px;font-size:12px}
+  #geoChecks li {gap:3px}
+  #geoCrew {padding:8px 18px;font-size:13px}
+  .profile {display:block;position:relative}
+  .portrait {position:absolute;width:120px;right:0;top:-4px}
+  .bio h3 {font-size:23px;margin:10px 0 32px}
+  .prompt {margin:12px 0;font-size:14px}
+  #people {margin-bottom:26px}
+  #people canvas {width:42px;height:42px}
+  #people [aria-selected=true]:after {top:49%}
+  .person-name {font-size:12px}
+  .handoff {gap:8px;align-items:flex-start;line-height:42px;font-size:12px}
+  #partners {gap:0 9px}
+  #partners canvas {width:22px;height:22px}
+}
+@media(max-width:360px) {
+  .engines {gap:12px}
+  .wb-pill,.artwork {display:none}
+  .goal-bubble span {display:inline-block}
+  .portrait {width:100px}
+  .bio h3 {font-size:21px}
+  .channel-badge {font-size:11px}
+  .desk {padding:12px}
+  #graph i {width:34px}
+  .desk-bar .btn {padding-inline:8px}
+  #toSearch {gap:3px}
+}

@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#ffffff">
+  <title>畅营家 · 你专心做生意，AI 帮你找新客</title>
+  <meta name="description" content="畅营家帮门店和小企业查看顾客在 AI 里能否搜到自己的店，准备推广文案和咨询回复，整理待跟进的顾客名单。内容发布前，由你确认。">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <script type="module" src="/src/main.ts"></script>
+</head>
+<body id="top">
+  <a class="skip" href="#hero">跳至正文</a>
+  <!-- 公共矢量图标符号库（全内联，零外部请求） -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="cyj-mark" viewBox="0 0 48 48"><defs>
+        <linearGradient id="cm0" x2="25%" y2="100%"><stop stop-color="#38bdf8"/><stop offset="1" stop-color="#67f3ff"/></linearGradient>
+        <linearGradient id="cm1" x2="25%" y2="100%"><stop stop-color="#249bff"/><stop offset="1" stop-color="#0073eb"/></linearGradient>
+        <linearGradient id="cm2" x2="25%" y2="100%"><stop stop-color="#0073eb"/><stop offset="1" stop-color="#249bff"/></linearGradient>
+        <linearGradient id="cm3" x2="25%" y2="100%"><stop stop-color="#0044c2"/><stop offset="1" stop-color="#0073eb"/></linearGradient></defs>
+      <path d="M2 13L20 9Q22 8.6 24 9.2L37 14Q34 18 20 22Q26 16 2 13Z" fill="url(#cm0)"/>
+      <path d="M2 13Q26 16 20 22Q26 20.3 30 18.3Q18 14 2 13Z" fill="url(#cm1)"/>
+      <path d="M5 33Q11 25 27 20Q35 18 38 13Q41 9 46 12Q43 12 41 17Q38 24 30 28L9 38L23 26Q16 27 5 33Z" fill="url(#cm2)"/>
+      <path d="M16 34.6L29 24Q35 23 38 21Q35 25.5 30 28Z" fill="url(#cm3)"/>
+      <path d="M21 22.9Q35 18.6 37.6 13.8" fill="none" stroke="#ffffff" stroke-width="0.9"/>
+    </symbol>
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
+    <symbol id="spark" viewBox="0 0 24 24"><path d="M10 3Q11 12 19 13Q11 14 10 22Q9 14 1 13Q9 12 10 3ZM19 1v7m-3.5-3.5h7"/></symbol>
+    <symbol id="play" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M7 4v16l13-8z"/></symbol>
+    <symbol id="pause" viewBox="0 0 24 24"><path d="M9 6v12m6-12v12" stroke-width="3"/></symbol>
+    <symbol id="shield" viewBox="0 0 24 24"><path d="m12 2 8 3v6q0 7-8 11-8-4-8-11V5zM8 11l3 3 5-5"/></symbol>
+    <symbol id="store" viewBox="0 0 24 24"><path d="M4 12v9h16v-9M3 9l2-6h14l2 6q-3 6-6 0-3 6-6 0-3 6-6 0zM9 21v-6h6v6"/></symbol>
+    <symbol id="time" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></symbol>
+    <symbol id="document" viewBox="0 0 24 24"><path d="M5 2h9l5 5v15H5zM14 2v6h5M9 12h6m-6 5h5"/></symbol>
+    <symbol id="check" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10" stroke-width="2.4"/></symbol>
+    <symbol id="search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+    <symbol id="laptop" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="11" rx="2"/><path d="M2 19h20"/></symbol>
+    <symbol id="chat" viewBox="0 0 24 24"><path d="M20 12a8 8 0 0 1-8 8H3l2-4a9 9 0 1 1 15-4ZM8 10h8m-8 4h5"/></symbol>
+    <symbol id="pin" viewBox="0 0 24 24"><path d="M20 10q0 5-8 12-8-7-8-12a8 8 0 1 1 16 0"/><circle cx="12" cy="10" r="3"/></symbol>
+    <symbol id="credits" viewBox="0 0 24 24"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12a8 3 0 0 0 16 0V6M4 12a8 3 0 0 0 16 0"/></symbol>
+  </svg>
+  <header>
+    <div class="wrap bar">
+      <a class="logo" href="#top" translate="no"><svg aria-hidden="true"><use href="#cyj-mark"/></svg>畅营家</a>
+      <nav id="links" aria-label="主导航"><a href="#channels">渠道能力</a><a href="#compare">经营对比</a><a href="#studio">行业演示</a><a href="#discover">AI 搜店</a>
+        <a href="#squad">数字员工</a><a href="#vision">发布确认</a><a href="#pricing">套餐价格</a></nav>
+      <div class="actions">
+        <a class="login-link" href="__MERCHANT_APP_ORIGIN__/login">登录</a>
+        <a class="btn primary" href="__MERCHANT_APP_ORIGIN__/register">免费注册 <svg class="out" aria-hidden="true"><use href="#arrow"/></svg></a>
+        <button type="button" id="menu" aria-label="导航菜单" aria-controls="links" aria-expanded="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h18"/><path d="M3 16h18"/></svg>
+        </button></div></div></header>
+  <main>
+    <section id="hero"><div class="wrap stage">
+        <div class="intro">
+          <div class="kicker"><svg aria-hidden="true"><use href="#spark"/></svg> 专为门店和小企业打造</div>
+          <h1 aria-label="你专心做生意，AI 帮你找新客">你专心做生意<br><em>AI 帮你找新客</em></h1>
+          <p class="example">“这周想多接几单，帮我安排一下。”</p>
+          <p class="lead">推广稿、咨询回复、跟进名单，交给 AI 准备。<span>发什么、什么时候发，由你决定。</span></p>
+          <div class="actions">
+            <a class="btn primary" href="__MERCHANT_APP_ORIGIN__/geo"><svg aria-hidden="true"><use href="#spark"/></svg> AI 能搜到我的店吗？</a>
+            <a class="btn secondary" id="start" href="#studio">看行业演示 <svg class="down" aria-hidden="true"><use href="#arrow"/></svg></a></div>
+          <small class="hero-proof">首次诊断免费，需登录并拥有门店管理权限</small></div>
+        <div class="art">
+          <div class="sculpture" aria-hidden="true">
+            <canvas width="900" height="760"></canvas>
+            <div class="hub"><svg><use href="#cyj-mark"/></svg></div></div>
+          <button type="button" id="motion" aria-label="暂停星轨动画" hidden><svg aria-hidden="true"><use href="#pause"/></svg></button></div>
+        <a class="explore" href="#channels">看看支持哪些平台<svg class="down" aria-hidden="true"><use href="#arrow"/></svg></a></div></section>
+    <section id="channels" aria-labelledby="channelTitle">
+      <div class="wrap coverage"><div class="copy">
+          <div class="eyebrow" id="reach">渠道能力</div>
+          <h2 id="channelTitle">你常用的平台，<br><span>AI 能做什么？</span></h2>
+          <p>选择任务，点亮支持的渠道。<br>点开平台图标，查看具体用法。</p>
+          <a class="textlink" href="#compare">看 AI 如何分担日常工作 <svg class="down" aria-hidden="true"><use href="#arrow"/></svg></a>
+        </div>
+        <div class="network"><div id="purposes" role="group" aria-label="按经营任务点亮平台"></div>
+          <div id="destinations" role="group" aria-label="选择渠道查看支持的操作"></div>
+          <div class="explain" role="status" aria-atomic="true">
+            <svg aria-hidden="true"><use href="#spark"/></svg><strong id="sourceName"></strong><span id="capability"></span>
+          </div>
+        </div></div></section>
+    <section class="wrap block" id="compare">
+      <div class="eyebrow">日常经营</div><h2>忙了一天，<span>哪些事能交给 AI？</span></h2>
+      <p class="section-sub">点开任一时段的任务，看看 AI 交给你什么。</p><div class="day">
+        <div class="day-heading"><span>过去要自己做</span><span><svg aria-hidden="true"><use href="#cyj-mark"/></svg>畅营家帮你做</span></div>
+        <div class="moment"><time datetime="09:00"><i aria-hidden="true"></i>09:00</time>
+          <p>翻相册、挑素材，琢磨推广标题</p>
+          <a class="day-task" href="#studio"><canvas width="96" height="96" aria-hidden="true" data-crew="1"></canvas><div><strong>获客官</strong>根据门店素材，写好推广稿</div><span>看推广稿</span><svg aria-hidden="true"><use href="#arrow"/></svg></a></div>
+        <div class="moment"><time datetime="14:00"><i aria-hidden="true"></i>14:00</time>
+          <p>反复查价格、翻记录，回复相似问题</p>
+          <a class="day-task" href="#studio"><canvas width="96" height="96" aria-hidden="true" data-crew="3"></canvas><div><strong>企微私域管家</strong>查门店资料，拟好顾客回复</div><span>看回复</span><svg aria-hidden="true"><use href="#arrow"/></svg></a></div>
+        <div class="moment"><time datetime="21:00"><i aria-hidden="true"></i>21:00</time>
+          <p>逐条翻聊天记录，查找遗漏的咨询</p>
+          <a class="day-task" href="#studio"><canvas width="96" height="96" aria-hidden="true" data-crew="6"></canvas><div><strong>经营分析大脑</strong>汇总咨询，列出跟进名单</div><span>看复盘</span><svg aria-hidden="true"><use href="#arrow"/></svg></a></div>
+      </div></section>
+    <section class="wrap block" id="studio">
+      <div class="eyebrow">行业演示</div><h2>从一句话，到<span id="outcome">新客预约</span></h2>
+      <p class="section-sub">选个行业，试试改文案、回咨询、看复盘。</p>
+      <div id="industries" role="tablist" aria-label="选择行业"></div>
+      <div class="workbench" id="preview" role="tabpanel">
+        <div class="wb-chrome">
+          <div class="wb-dots"><i></i><i></i><i></i></div>
+          <div class="wb-title"><svg aria-hidden="true"><use href="#cyj-mark"/></svg><span id="wbStore"></span></div>
+          <span class="wb-pill"><i></i>互动演示</span></div>
+        <div class="demo">
+          <svg class="dispatch" aria-hidden="true"><path/><path/><circle r="4"/></svg>
+          <div class="brief">
+            <div class="goal-bubble"><small>老板说</small><h3 id="goal"></h3></div>
+            <div class="rail-label">总管家这样分工</div>
+            <div id="steps" role="tablist" aria-label="切换任务阶段"></div></div>
+          <div class="desk" id="task" role="tabpanel">
+            <div class="by">
+              <canvas aria-hidden="true" id="avatar" width="96" height="96"></canvas>
+              <div><strong id="author"></strong><small id="kind"></small></div>
+              <span class="channel-badge" id="channelBadge"></span></div>
+            <div id="delivery" aria-live="polite" aria-atomic="true">
+              <div class="headline"><h3 id="subject"></h3>
+                <div class="artwork" aria-hidden="true"><svg viewBox="0 0 64 52"><path id="sketch"/></svg></div></div>
+              <div id="graph" aria-hidden="true" hidden></div>
+              <p id="result"></p>
+              <div class="note"><svg aria-hidden="true"><use href="#spark"/></svg><span id="note"></span></div></div>
+            <div class="desk-bar">
+              <button type="button" class="btn secondary" id="revise"></button>
+              <button type="button" class="btn primary" id="next"></button>
+              <a href="#discover" id="toSearch" class="btn primary" hidden>看顾客怎么搜店 <svg class="down" aria-hidden="true"><use href="#arrow"/></svg></a>
+            </div></div>
+        </div></div>
+      <small class="demo-hint">示例数据仅供体验，不会发布内容或联系顾客</small></section>
+    <section class="geo-band" id="discover"><div class="wrap block geo-grid">
+        <div class="copy">
+          <div class="eyebrow">AI 搜店诊断</div><h2>顾客问 AI，<br>能找到<span>你的店</span>吗？</h2>
+          <p>换成顾客的问法，看看 AI 有没有提到你，哪些门店信息还没说清。</p>
+          <ul class="engines" aria-label="支持搜店诊断的平台"></ul></div>
+        <div class="geo-card" id="geoCard" data-state="after">
+          <div class="street">
+            <div class="district" aria-hidden="true"></div>
+            <div class="radar" aria-hidden="true"><i></i><i></i><div><b></b></div></div>
+            <div class="geo-switch" role="group" aria-label="对比补齐资料前后的回答示例">
+              <button type="button" id="geoBefore" aria-pressed="false">补齐前</button><button type="button" id="geoAfter" aria-pressed="true">补齐后</button></div>
+            <span id="geoPin"><svg aria-hidden="true"><use href="#pin"/></svg><strong id="geoBadge"></strong></span></div>
+          <div class="geo-body" aria-live="polite">
+            <h3><svg aria-hidden="true"><use href="#search"/></svg><span id="geoQuery"></span></h3>
+            <p id="geoSnippet"></p>
+            <ul id="geoChecks"></ul>
+            <small>回答示例，实际推荐因平台、位置和提问而异</small></div>
+          <a id="geoCrew" href="#squad"><canvas width="80" height="80" aria-hidden="true" data-crew="2"></canvas>谁来帮我补齐这些信息？<svg aria-hidden="true"><use href="#arrow"/></svg></a>
+        </div>
+        <div class="geo-actions">
+          <a class="btn primary" href="__MERCHANT_APP_ORIGIN__/geo"><svg aria-hidden="true"><use href="#spark"/></svg> 免费诊断我的店</a>
+          <small>首次诊断免费，需登录并有门店管理权限</small>
+        </div></div></section>
+    <section id="squad"><div class="wrap block">
+        <div class="eyebrow">数字员工</div><h2>总管家分工，<span>专业搭档接力</span></h2>
+        <p class="section-sub">点选一位员工，看工作示例和协作搭档。</p>
+        <div id="people" role="tablist" aria-label="选择数字员工"></div>
+        <div class="profile" id="roleIntro" role="tabpanel" aria-live="polite" aria-atomic="true">
+          <div class="portrait" aria-hidden="true">
+            <div class="platform"><i></i></div>
+            <div class="projection"></div>
+            <svg viewBox="0 0 440 320" class="traces">
+              <ellipse cx="220" cy="168" rx="211" ry="78" transform="rotate(-19 220 168)"/>
+              <ellipse cx="220" cy="168" rx="210" ry="75" transform="rotate(21 220 168)"/>
+              <path d="M28 241Q-11 108 122 56M340 55Q454 128 412 229M45 188Q42 112 106 76"/>
+              <circle cx="50" cy="109" r="6"/><circle cx="413" cy="139" r="7"/><circle cx="45" cy="185" r="4"/>
+            </svg>
+            <canvas id="face" width="480" height="480"></canvas></div>
+          <svg class="relay" aria-hidden="true"><path/><path/><circle r="4"/></svg>
+          <div class="bio">
+            <span class="role-group-tag" id="roleGroup"></span>
+            <h3 id="name"></h3>
+            <p id="job"></p>
+            <div class="prompt" id="request"></div>
+            <div class="answer"><svg aria-hidden="true"><use href="#spark"/></svg><span id="answer"></span></div>
+            <div class="handoff">常用搭档<span id="partners"></span></div></div>
+        </div></div></section>
+    <section id="vision" class="wrap block">
+      <div class="copy">
+        <div class="eyebrow">发布确认</div><h2>文案交给 AI，<br>发布由<span>你</span>拍板</h2>
+        <p>给顾客看的每句话，<span class="keep">你都能先过目。</span></p></div>
+      <div class="review"><div class="sheet" data-phase="0">
+          <div class="by"><svg aria-hidden="true"><use href="#shield"/></svg><h3>发布前确认</h3><small>演示 · 不会发布</small></div>
+          <div class="meta">
+            <span><svg aria-hidden="true"><use href="#store"/></svg>星桥门店 · 推广示例</span>
+            <span><svg aria-hidden="true"><use href="#time"/></svg>周五 17:30 · 小红书</span></div>
+          <p id="ad" aria-live="polite">周末来店体验<mark>全城最好的服务</mark>，<span>欢迎提前预约。</span></p>
+          <div class="advice"><svg aria-hidden="true"><use id="statusIcon" href="#spark"/></svg>
+            <p id="reviewStatus" role="status"></p></div>
+          <div class="source"><svg aria-hidden="true"><use href="#document"/></svg>门店资料 <span>周末营业至 21:00，可提前预约</span></div>
+          <div class="review-actions">
+            <div id="progress"><i></i><i></i><i></i><small id="phase"></small></div>
+            <button type="button" id="original" class="textlink" aria-pressed="false" hidden>对照原稿</button>
+            <a class="textlink" id="seePlans" href="#pricing" hidden>看套餐 <svg class="down" aria-hidden="true"><use href="#arrow"/></svg></a>
+            <button type="button" class="btn primary" id="approve">查看 AI 改写</button>
+          </div></div></div><div class="safeguards"><ul class="safety-pillars">
+          <li><svg aria-hidden="true"><use href="#document"/></svg><div><strong>先查用词</strong><span>标出夸大的说法，用门店资料改写。</span></div></li>
+          <li><svg aria-hidden="true"><use href="#shield"/></svg><div><strong>你来确认</strong><span>核对文案、账号和发布时间。</span></div></li>
+          <li><svg aria-hidden="true"><use href="#laptop"/></svg><div><strong>本机发布</strong><span>电脑助手用已登录的账号发布，记录可查。</span></div></li>
+        </ul>
+        <a class="textlink download" href="__MERCHANT_APP_ORIGIN__/settings/desktop">去工作台下载电脑助手 <svg class="out" aria-hidden="true"><use href="#arrow"/></svg></a>
+      </div></section>
+    <section id="pricing" class="wrap block">
+      <div class="eyebrow">套餐价格</div><h2>从 <span>¥9.9 体验</span>到多店协作</h2>
+      <p class="section-sub">同一支 AI 团队，按门店数和用量选。</p>
+      <div class="plan-cards">
+        <article class="plan-card"><div class="plan-head">
+            <div><span class="intent">先体验</span><h3>面试体验礼包</h3></div>
+            <div class="price">¥9.9 <small>一次性</small></div>
+            <button type="button" aria-expanded="true" aria-label="面试体验礼包权益" aria-controls="plan0" hidden></button></div>
+          <div class="perks" id="plan0"><ul class="plan-features">
+              <li><svg aria-hidden="true"><use href="#credits"/></svg><span><strong>5,000 积分</strong>，30 天有效</span></li>
+              <li><svg aria-hidden="true"><use href="#laptop"/></svg><span><strong>1 台电脑</strong> · <strong>3 个账号</strong> · <strong>2 GB</strong> 素材</span></li>
+              <li><svg aria-hidden="true"><use href="#search"/></svg><span>1 次搜店诊断，1 份优化草稿</span></li>
+              <li><svg aria-hidden="true"><use href="#pin"/></svg><span>地图找客累计 <strong>2 次</strong>，不按月重置</span></li>
+              <li><svg aria-hidden="true"><use href="#chat"/></svg><span>企微模拟接待，体验回复流程</span></li>
+            </ul>
+            <a class="btn secondary" href="__MERCHANT_APP_ORIGIN__/register" aria-label="注册后选购面试体验礼包">注册后选购 <svg class="out" aria-hidden="true"><use href="#arrow"/></svg></a>
+            <small>注册 30 天内未付费商家限购 1 次</small></div></article>
+        <article class="plan-card featured"><div class="plan-head">
+            <div><span class="intent">单店推荐</span><h3>轻量获客组</h3></div>
+            <div class="price">¥199 <small>/ 月</small></div>
+            <button type="button" aria-expanded="true" aria-label="轻量获客组权益" aria-controls="plan1" hidden></button></div>
+          <div class="perks" id="plan1"><ul class="plan-features">
+              <li><svg aria-hidden="true"><use href="#credits"/></svg><span>每月 <strong>15,000 积分</strong></span></li>
+              <li><svg aria-hidden="true"><use href="#laptop"/></svg><span><strong>3 台电脑</strong> · <strong>15 个账号</strong> · <strong>20 GB</strong> 素材</span></li>
+              <li><svg aria-hidden="true"><use href="#search"/></svg><span>AI 搜店收录 <strong>1 家</strong>，手动巡检</span></li>
+              <li><svg aria-hidden="true"><use href="#pin"/></svg><span>地图找客 <strong>30 次/月</strong>，支持竞品巡店</span></li>
+              <li><svg aria-hidden="true"><use href="#chat"/></svg><span>企微绑定、客服接待与老客唤醒</span></li>
+            </ul>
+            <a class="btn primary" href="__MERCHANT_APP_ORIGIN__/register" aria-label="注册后选购轻量获客组">注册后选购 <svg class="out" aria-hidden="true"><use href="#arrow"/></svg></a>
+            <small>升级套餐时按剩余天数折算</small></div></article>
+        <article class="plan-card"><div class="plan-head">
+            <div><span class="intent">多店协作</span><h3>全能增长小队</h3></div>
+            <div class="price">¥599 <small>/ 月</small></div>
+            <button type="button" aria-expanded="true" aria-label="全能增长小队权益" aria-controls="plan2" hidden></button></div>
+          <div class="perks" id="plan2"><ul class="plan-features">
+              <li><svg aria-hidden="true"><use href="#credits"/></svg><span>每月 <strong>55,000 积分</strong>，购买加油包 85 折</span></li>
+              <li><svg aria-hidden="true"><use href="#laptop"/></svg><span><strong>15 台电脑</strong> · <strong>60 个账号</strong> · <strong>100 GB</strong> 素材</span></li>
+              <li><svg aria-hidden="true"><use href="#search"/></svg><span>AI 搜店收录 <strong>10 家</strong>，定期巡检</span></li>
+              <li><svg aria-hidden="true"><use href="#pin"/></svg><span>地图找客 <strong>150 次/月</strong>，支持商圈巡检</span></li>
+              <li><svg aria-hidden="true"><use href="#chat"/></svg><span>企微多店分流，侧边栏不限次数</span></li>
+            </ul>
+            <a class="btn secondary" href="__MERCHANT_APP_ORIGIN__/register" aria-label="注册后选购全能增长小队">注册后选购 <svg class="out" aria-hidden="true"><use href="#arrow"/></svg></a>
+            <small>支持按老板、店长和运营分配权限</small></div></article>
+      </div>
+      <small class="pricing-note">积分按用量扣减，可购买加油包。配额以工作台为准。</small></section>
+    <div class="outro" id="faq"><section class="wrap faq-wrap">
+      <div class="copy">
+        <div class="eyebrow">常见问题</div><h2>开工前，<br>你可能想问</h2>
+        <div class="ask"><canvas data-crew="0" aria-hidden="true" width="192" height="192"></canvas></div></div>
+      <div class="faq-list">
+        <details open><summary>没有专职运营，怎么开始？</summary><p>填好门店资料，告诉总管家“这周想多接些新客”。AI 会准备推广稿和咨询回复，供你核对。</p></details>
+        <details><summary>5,000 积分能做多少事？</summary><p>生成文案、配图和搜店诊断各自按用量扣积分，无法固定换算成篇数。轻量获客组和全能增长小队每月赠送的积分，用不完的部分可结转 50% 至下月。</p></details>
+        <details><summary>用电脑助手发布会被封号吗？</summary><p>平台会根据内容和账号行为独立判断，无法保证账号不受限制。电脑助手使用你在本机登录的账号，发布前请核对文案并遵守平台规则。</p></details>
+        <details><summary>外出时也能审批吗？</summary><p>登录网页工作台即可查看报告、审核文案。要在本机发布内容或同步素材，需要保持电脑助手在线。</p></details>
+      </div></section>
+    <section class="wrap closing">
+      <h2><span>下一位顾客，</span><br>能在 AI 里找到你吗？</h2>
+      <p>用自己的店查一次，看看顾客搜到什么、还缺哪些信息。</p>
+      <div class="actions">
+        <a class="btn primary" href="__MERCHANT_APP_ORIGIN__/geo"><svg aria-hidden="true"><use href="#spark"/></svg>免费诊断我的店</a>
+        <a class="textlink" href="__MERCHANT_APP_ORIGIN__/register">注册账号 <svg class="out" aria-hidden="true"><use href="#arrow"/></svg></a>
+      </div>
+      <small>首次诊断免费，需登录并有门店管理权限</small></section></div>
+  </main>
+  <footer class="site-footer"><div class="wrap footer-grid">
+      <div class="footer-brand">
+        <a class="logo" href="#top" translate="no"><svg aria-hidden="true"><use href="#cyj-mark"/></svg>畅营家</a>
+        <p>门店与小企业的 AI 经营团队</p></div>
+      <div class="footer-col"><h3>产品</h3>
+        <a href="#channels">渠道能力</a><a href="#studio">行业演示</a><a href="#squad">数字员工</a></div>
+      <div class="footer-col"><h3>工作台</h3>
+        <a href="__MERCHANT_APP_ORIGIN__/login">商家登录</a><a href="__MERCHANT_APP_ORIGIN__/register">免费注册</a><a href="__MERCHANT_APP_ORIGIN__/settings/desktop">电脑助手</a></div>
+      <div class="footer-col"><h3>帮助</h3>
+        <a href="#pricing">套餐价格</a><a href="#faq">常见问题</a><a href="#top">返回顶部 ↑</a></div></div>
+    <div class="wrap footer-bottom">
+      <small translate="no">© 畅营家 · CYJHUB.COM</small>
+      <small>演示数据均为示例，实际功能与配额以工作台为准</small></div></footer>
+</body>
+</html>

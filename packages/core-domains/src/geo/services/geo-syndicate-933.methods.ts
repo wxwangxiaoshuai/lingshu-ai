@@ -128,7 +128,7 @@ export interface BatchDispatchItemInput {
 
 export function createGeoSyndicate933Methods(deps: GeoSyndicate933Deps) {
   const rewriter = deps.contentRewriter ?? createModelGeoContentRewriter({ mockMode: true });
-  const publicBaseUrl = deps.publicBaseUrl ?? 'https://p.cyjhub.com';
+  const publicBaseUrl = deps.publicBaseUrl ?? 'https://geo.cyjhub.com';
 
   async function validateMediaFilesWhitelist(tenantId: TenantId, mediaFileIds?: readonly FileId[]) {
     if (!mediaFileIds || mediaFileIds.length === 0) return;

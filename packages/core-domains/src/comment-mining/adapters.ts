@@ -83,7 +83,7 @@ export function createCommentMiningBusinessContextAdapter(deps: {
   readonly db: LingShuDb;
   readonly publicBaseUrl?: string;
 }): CommentMiningBusinessContextPort {
-  const publicBaseUrl = deps.publicBaseUrl ?? 'https://p.cyjhub.com';
+  const publicBaseUrl = deps.publicBaseUrl ?? 'https://geo.cyjhub.com';
   return {
     async getBusinessContext(ctx) {
       return withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {

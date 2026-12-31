@@ -153,6 +153,19 @@ services:
     networks:
       - lingshu_internal
 
+  web-site:
+    image: lingshu/web-site:${APP_VERSION:-latest}
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.website
+      args:
+        VITE_MERCHANT_APP_ORIGIN: ${VITE_MERCHANT_APP_ORIGIN:-https://merchant.cyjhub.com}
+    restart: unless-stopped
+    mem_limit: 128m
+    logging: *default-logging
+    networks:
+      - lingshu_internal
+
   web:
     image: lingshu/web:${APP_VERSION:-latest}
     build:
@@ -164,6 +177,8 @@ services:
       - "${WEB_HTTPS_PORT:-443}:443"
     depends_on:
       api:
+        condition: service_healthy
+      web-site:
         condition: service_healthy
     mem_limit: 256m
     logging: *default-logging

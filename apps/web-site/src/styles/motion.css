@@ -1,0 +1,130 @@
+/* 光带跨越相邻两屏。背景不参与布局或命中测试，正文在动画开始前已可读。 */
+#studio {position:relative;z-index:1}
+.passage {position:absolute;left:0;width:100%;height:clamp(84px,calc(36vh - 172px),210px);pointer-events:none;overflow:visible;stroke:none}
+.passage.entry {top:0;transform:translateY(-46%)}
+.passage.exit {bottom:0;transform:translateY(45%)}
+.passage path {vector-effect:non-scaling-stroke;stroke-width:1px}
+.passage .stream {vector-effect:none;stroke-width:1.75;stroke-linecap:round}
+.passage .particle {fill:white;stroke:#00a9f1;stroke-width:2px;filter:drop-shadow(0 0 5px #00d6ff)}
+.passage .aura {fill:#36d7f9;opacity:.26}
+#squad {position:relative;background:radial-gradient(ellipse at 27% 54%,#e2f6ff,transparent 44%),linear-gradient(transparent,#f6fbff 45%,#f3faff 85%,white)}
+#squad .block {position:relative}
+.eyebrow:before {transform-origin:left}
+.day.connected .moment time:after {transform-origin:top;animation:connect .52s both cubic-bezier(.2,.7,.3,1)}
+.day.connected .moment:nth-child(3) time:after {animation-delay:.22s}
+@keyframes connect {from {transform:scaleY(.15);background:#0085ff}}
+.day-task:active,.desk-bar button:active {transform:scale(.985)}
+/* 滑动下划线永远定位于真实 tab，不依靠固定字宽。 */
+#industries[data-ready] button[aria-selected=true] {border-bottom-color:transparent}
+#industries[data-ready]:after {
+  content:"";position:absolute;pointer-events:none;left:0;top:0;
+  transform:translate(var(--tab-x),var(--tab-y));width:var(--tab-size);height:3px;border-radius:3px;
+  background:var(--signal);box-shadow:0 2px 9px #0085ff57;
+  transition:transform .33s cubic-bezier(.2,.8,.2,1)
+}
+.workbench {isolation:isolate;border-color:#cbdff4;box-shadow:0 20px 54px -20px #0769c12e,0 0 0 5px #eaf6ff91}
+.goal-bubble {box-shadow:0 12px 20px -22px #156aba}
+#steps button {min-height:44px}
+#steps button[aria-selected=true] {background:#ffffff85}
+#steps [aria-selected=true] canvas {box-shadow:0 0 0 4px #0085ff26,0 5px 14px #0073eb2b}
+.dispatch,.relay {position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none;stroke:none}
+.dispatch path,.relay path {stroke:#62b4fa;stroke-width:1.5;stroke-linecap:round;opacity:.52}
+.dispatch path:nth-child(2),.relay path:nth-child(2) {stroke-width:3px;stroke:#0085ff;filter:drop-shadow(0 0 4px #00daff);opacity:0}
+.dispatch circle,.relay circle {fill:var(--brand);stroke:white;stroke-width:2;filter:drop-shadow(0 0 5px #00bdfb)}
+.relay {z-index:0}
+.dispatch {z-index:2}
+.relay path:first-child {stroke-dasharray:3 5}
+#steps button,.desk,.bio {position:relative;z-index:1}
+.portrait {z-index:1}
+#steps button {padding-left:4px}
+#steps:before {left:27px}
+#steps .step-status {background:transparent;border-color:transparent}
+#steps [aria-selected=true] .step-status {color:var(--action);background:#fff;border-color:#9ecbfb}
+#steps [data-done=true] .step-status {color:var(--green)}
+.draft .artwork {box-shadow:0 4px 12px -5px #1472d538}
+#geoPin {border:1px solid #ffffffd9;box-shadow:0 4px 16px #0056b557}
+#geoPin:before {height:20px}
+.radar {position:absolute;width:48%;height:48%;left:26%;top:36%;pointer-events:none;border-radius:50%}
+.radar i {position:absolute;inset:0;border-radius:inherit;border:2px solid white;box-shadow:0 0 4px #08c8fe,0 0 18px #0085ff8a,inset 0 0 12px #00c8ff5e}
+.radar div {position:absolute;inset:0;overflow:hidden;border-radius:50%}
+.radar b {position:absolute;width:100%;aspect-ratio:1;top:50%;left:0;translate:0 -50%;opacity:0;
+  background:conic-gradient(transparent 0 72%,#08e4ed0a 73%,#00d6ff55 93%,#fff9 99%,white)}
+.radar i+i {border:1.5px dashed #0085ff;transform:scale(1.22);opacity:.63}
+[data-state=before] .radar {opacity:.4}
+[data-state=before] .radar i {border-style:dashed;box-shadow:none}
+.geo-body {position:relative}
+#geoSnippet {text-wrap:balance}
+#geoChecks li {transition:color .2s}
+[data-state=after] #geoChecks li:before {color:#00785e;background:#d4fbf2}
+.geo-switch {border:1px solid white;box-shadow:0 5px 16px #00548529}
+.geo-switch [aria-pressed=true] {background:#e1efff;box-shadow:inset 0 0 0 1px #cee6ff}
+#geoChecks li {min-height:22px}
+#geoCrew:hover {background:#f3faff}
+/* 换岗时底座、投影和回复气泡分别就位，人物使用原画布，不做形变。 */
+.portrait {background:radial-gradient(ellipse at 50% 65%,#bdeaff 5%,#b2f6ff77 43%,transparent 70%)}
+.projection {position:absolute;inset:6% 5% 8%;z-index:-1;clip-path:polygon(0 0,100% 0,81% 95%,72% 99%,28% 99%,19% 95%);transform-origin:bottom;
+  background:linear-gradient(90deg,#16baff0a,#1ebcff45 23%,#ffffffd9 26%,#16baff1c 27%,#94f3ff33 67%,#e4ffffcf 73%,#00d6b950 78%,transparent);
+  mask-image:linear-gradient(transparent,#0002 42%,black 95%)}
+.traces ellipse {stroke:#54b9fa;stroke-width:1;opacity:.55;stroke-dasharray:2 5}
+.traces ellipse+ellipse {stroke:#49dacf;stroke-dasharray:28 5 3 6;opacity:.65}
+.traces circle {filter:drop-shadow(0 0 5px #0098ff9f)}
+.platform {box-shadow:inset 0 -4px 4px #90d2ff85,0 5px 0 #c4eaff,0 7px 0 white,0 17px 32px -9px #168eea56,0 0 42px #4ddafa42}
+#partners button {position:relative;border-radius:10px}
+#partners button:hover {background:#fff}
+#people {position:relative}
+#people button {border-radius:12px}
+.sheet[data-phase="2"] .source span {color:var(--green)}
+#progress i {transition:background-color .23s}
+.capacity {position:absolute;width:min(39%,128px);aspect-ratio:128/74;right:-4px;top:17px;z-index:-1;pointer-events:none;opacity:.92}
+.capacity i {position:absolute;inset:0;background:url("capacity.svg") 0 50% / 100% auto no-repeat;transition:transform .32s}
+.capacity i:nth-child(2) {bottom:33%;top:-33%}
+.capacity i:nth-child(3) {bottom:66%;top:-66%}
+.plan-card:is(:hover,:focus-within) .capacity i:nth-child(2) {transform:translateY(-4px)}
+.plan-card:is(:hover,:focus-within) .capacity i:nth-child(3) {transform:translateY(-8px)}
+.faq-list summary:after {transition:background-size .22s,transform .25s}
+.faq-list [open] summary:after {transform:rotate(180deg)}
+.closing:after {transform-origin:right bottom}
+.closing.lit:after {animation:starlight 1.15s ease-out}
+@keyframes starlight {from {opacity:.35;transform:translate(24px,9px)}}
+@media(max-width:960px) {
+  .passage {height:90px}
+  #industries[data-ready]:after {transition-duration:.22s}
+  #steps button[aria-selected=true] {background:white}
+  #people {margin-top:0;margin-bottom:44px}
+  .capacity {display:none}
+  #people button+button:nth-child(5):before {display:none}
+  .geo-switch button {min-height:40px}
+}
+@media(max-width:540px) {
+  .passage {height:68px}
+  .passage path {stroke-width:.8px}
+  .passage .stream {stroke-width:3px}
+  #studio .section-sub {margin-bottom:8px}
+  .passage .aura {r:16px}
+  .passage .particle {r:7px}
+  .geo-switch button {min-height:40px}
+  #people {margin-bottom:38px}
+}
+/* 两屏交接时让上一屏的尾部与下一屏的标题稍微靠近。导航锚点所在的章节始终不位移。 */
+@supports (animation-timeline:view()) and (view-timeline-inset:1px 0px) {
+  @media (min-width:721px) and (min-height:820px) and (prefers-reduced-motion:no-preference) {
+    #channels,#compare,#discover,#squad,#vision,#pricing {
+      view-timeline-name:--chapter;
+      view-timeline-inset:var(--header) 0px;
+      --drift:clamp(12px,calc(18svh - 130px),142px);
+    }
+    #pricing {--drift:clamp(6px,calc(12svh - 97px),110px)}
+    #channels>.coverage,#compare>*,#discover .geo-grid>*,#squad>.block,#vision>*,#pricing>* {
+      animation:reading-position linear both;
+      animation-timeline:--chapter;
+    }
+    @keyframes reading-position {
+      0%,46%,54%,100% {translate:0 0}
+      24% {translate:0 calc(-1 * var(--drift))}
+      76% {translate:0 var(--drift)}
+    }
+  }
+}
+@media(prefers-reduced-motion:reduce) {
+  .passage .particle,.passage .aura {display:none}
+}

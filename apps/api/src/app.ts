@@ -2125,7 +2125,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
           : undefined;
         const commentBusinessContextPort = createCommentMiningBusinessContextAdapter({
           db: dbHandle.db,
-          publicBaseUrl: process.env.GEO_PUBLIC_BASE_URL ?? 'https://p.cyjhub.com',
+          publicBaseUrl: process.env.GEO_PUBLIC_BASE_URL ?? 'https://geo.cyjhub.com',
         });
         const commentMiningService = createCommentMiningService({
           db: dbHandle.db,

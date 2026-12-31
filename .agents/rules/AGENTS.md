@@ -5,7 +5,7 @@
 
 ## 1. 项目概览与技术栈
 
-- **品牌与工程代号约定**：对外商业品牌统一为 **畅营家**（主域名 **`cyjhub.com`**，托管页默认域 `p.cyjhub.com`），所有 UI 文案、页面标题、通知、Prompt 角色自称、对外文档与托管页一律使用「畅营家」；底层工程代号（仓库目录、npm scope `@lingshu/*`、数据库名 `lingshu_ai`、Redis 前缀 `ls:`、内部类型名）保持不变，禁止混用旧品牌名作为对外展示文案。
+- **品牌与工程代号约定**：对外商业品牌统一为 **畅营家**（主域名 **`cyjhub.com`**，商家端 `merchant.cyjhub.com`，管理端 `admin.cyjhub.com`，GEO 托管页默认域 `geo.cyjhub.com`），所有 UI 文案、页面标题、通知、Prompt 角色自称、对外文档与托管页一律使用「畅营家」；底层工程代号（仓库目录、npm scope `@lingshu/*`、数据库名 `lingshu_ai`、Redis 前缀 `ls:`、内部类型名）保持不变，禁止混用旧品牌名作为对外展示文案。
 - **定位**：基于自研多租户 Agent Runtime 的中国中小企业 AI-Native 获客与经营闭环 SaaS。
 - **技术栈**：100% TypeScript（Node 24 ESM + pnpm + Turborepo）、Fastify/Hono、Drizzle ORM + PostgreSQL 16/pgvector、Redis/BullMQ、腾讯云 COS、React 19 + Vite + Tailwind、Electron。
 - **架构范式**：**战略 DDD（按业务域垂直切分）+ 战术轻量六边形（模块化单体 + 纯函数领域逻辑 + Ports/Adapters + 显式工厂注入）**。禁用重型反射 DI 容器与四层无意义对象拷贝。

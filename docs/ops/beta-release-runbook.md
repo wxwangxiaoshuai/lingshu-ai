@@ -7,7 +7,7 @@
 
 ## 1. 发版前强制 Checklist
 
-- [ ] **二级域名解析与证书**：确认 `app.cyjhub.com`、`admin.cyjhub.com`、`p.cyjhub.com` 已解析至目标主机（本机演练可通过 `/etc/hosts` 映射 `127.0.0.1` 至 `beta-app.cyjhub.com`、`beta-admin.cyjhub.com`、`beta-p.cyjhub.com` 并写入 `CORS_ALLOWED_ORIGINS`，避免触发 `AC-01` 禁止 `localhost` 拦截）。
+- [ ] **四端域名解析与证书**：确认一级域名 `cyjhub.com`（`www.cyjhub.com` 自动 301 重定向至 `cyjhub.com`）及三级二级域名 `merchant.cyjhub.com`、`admin.cyjhub.com`、`geo.cyjhub.com` 已解析至目标主机（本机演练可通过 `/etc/hosts` 映射 `127.0.0.1` 至 `beta.cyjhub.com`、`beta-merchant.cyjhub.com`、`beta-admin.cyjhub.com`、`beta-geo.cyjhub.com` 并写入 `CORS_ALLOWED_ORIGINS`，避免触发 `AC-01` 禁止 `localhost` 拦截）。容器内置 Nginx 监听 `80`，`443` 端口映射为预留（生产推荐前置云 LB/CDN 终结 TLS 回源 80，或挂载证书与 `ssl.conf` 启用 443）。
 - [ ] **生产 `.env.prod` 强校验**：基于 [`docker/.env.prod.example`](../../docker/.env.prod.example) 生成 `docker/.env.prod`，确保 `COOKIE_SECRET`、`MODEL_CREDENTIAL_SECRET`、`AGENT_INTERNAL_TOKEN`、`WECOM_SIDEBAR_STATE_SECRET`、`WECOM_PUBLIC_MEDIA_SECRET` 均使用 `openssl rand -hex 32` 生成且非默认值。
 - [ ] **企业微信运维告警群验活**：填入 `OPS_ALERT_WECOM_WEBHOOK_URL=https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=...`，确认运维群可收到测试消息。
 - [ ] **发版前门禁全绿**：
@@ -60,8 +60,10 @@
      node -e "fetch('http://127.0.0.1:4102/readyz').then(async r => console.log('agent-worker:', r.status, await r.text()))"
    docker compose -f docker/docker-compose.prod.yml --env-file docker/.env.prod exec -T job-worker \
      node -e "fetch('http://127.0.0.1:3100/readyz').then(async r => console.log('job-worker:', r.status, await r.text()))"
-   curl -fsSI -H "Host: app.cyjhub.com" http://127.0.0.1/ | head -n 10
-   curl -fsSI -H "Host: p.cyjhub.com" http://127.0.0.1/robots.txt | head -n 10
+   curl -fsSI -H "Host: www.cyjhub.com" -H "X-Forwarded-Proto: https" http://127.0.0.1/ | head -n 10
+   curl -fsSI -H "Host: cyjhub.com" http://127.0.0.1/ | head -n 10
+   curl -fsSI -H "Host: merchant.cyjhub.com" http://127.0.0.1/ | head -n 10
+   curl -fsSI -H "Host: geo.cyjhub.com" http://127.0.0.1/robots.txt | head -n 10
    ```
 7. **上线后轻量并发冒烟**：
    ```bash
@@ -78,7 +80,7 @@
 2. 无构建极速切换业务容器（不动 `postgres` 与 `redis` 数据卷）：
    ```bash
    docker compose -f docker/docker-compose.prod.yml --env-file docker/.env.prod \
-     up -d --no-build api agent-worker job-worker web
+     up -d --no-build api agent-worker job-worker web-site web
    ```
 3. 复核 `api` / `agent-worker` / `job-worker` 的 `/readyz` 返回 `200`，确认企微告警群无新增 5xx 告警。
 4. 仅当发生不可逆脏写且已停服时，才使用发版前备份执行 `pg_restore` 恢复。

@@ -1,0 +1,106 @@
+/* 渠道按经营任务点亮，图标始终占据原来的位置。 */
+#channels {display:grid;align-items:center;min-height:var(--page);position:relative;overflow:hidden;isolation:isolate;background:linear-gradient(180deg,#fff,#f8fcff 82%,#fff)}
+#channels:before {content:"";position:absolute;inset:0;z-index:-1;
+  background:radial-gradient(#86baf766 .9px,transparent 1px) center/18px 18px;
+  mask-image:radial-gradient(ellipse at 10% 60%,#0007,transparent 55%)}
+.coverage {display:grid;grid-template-columns:29% 67%;align-items:center;gap:4%;padding-block:clamp(54px,5vw,82px)}
+.coverage .copy {position:relative}
+.coverage .copy:after {content:"";position:absolute;inset:-35% -13% -45% -78%;z-index:-1;
+  background:radial-gradient(ellipse,#d5f5ff8f,#defff633 44%,transparent 68%)}
+.coverage .copy p {font-size:16px}
+.coverage .textlink {margin-top:22px}
+.coverage .textlink svg {width:16px;height:16px}
+@media(max-width:960px) {.coverage .copy .textlink {display:none}}
+.network {position:relative;min-width:0}
+#purposes {display:flex;align-items:center;justify-content:space-between;gap:4px;border-bottom:1px solid var(--line);margin-bottom:16px}
+#purposes button {color:var(--secondary);min-height:46px;position:relative;font-size:15px;font-weight:500;white-space:nowrap;padding-inline:8px}
+#purposes button:after {content:"";position:absolute;inset:auto 4px -1px;height:3px;background:var(--signal);border-radius:3px;transform:scaleX(0);transition:transform .23s}
+#purposes [aria-pressed=true]:after {transform:scaleX(1)}
+#purposes [aria-pressed=true],#purposes button:hover {color:var(--action);font-weight:600}
+#destinations {display:grid;position:relative;isolation:isolate;grid-template-columns:repeat(8,1fr);row-gap:8px}
+#destinations button {display:flex;flex-direction:column;align-items:center;gap:9px;padding:11px 0 6px;font-size:14px;font-weight:500;min-width:0;line-height:1.5;border-radius:10px}
+#destinations span {display:grid;position:relative;width:46px;aspect-ratio:1;border-radius:13px;background:var(--badge);
+  box-shadow:0 0 0 6px #fcfdff,0 6px 14px -6px color-mix(in srgb,var(--badge) 55%,transparent),inset 0 1px 1px #ffffff42;
+  transition:transform .26s,filter .25s,opacity .24s}
+#destinations svg {width:100%;height:100%;stroke:white;stroke-width:5;overflow:visible}
+#destinations text {fill:white;stroke:none;text-anchor:middle;font-weight:700}
+#destinations span:after {content:"";position:absolute;inset:-5px;border:1.5px solid transparent;border-radius:18px;transition:border-color .2s}
+#destinations [aria-pressed=true] span:after {border-color:var(--signal)}
+#destinations [aria-pressed=true] {font-weight:600;color:var(--action)}
+#destinations button.quiet {color:var(--muted)}
+#destinations .quiet span {filter:grayscale(1) brightness(1.18);background:color-mix(in srgb,var(--badge) 34%,#b5c5d4)}
+#destinations .supported span:before {content:"✓";position:absolute;right:-6px;bottom:-3px;display:grid;place-items:center;width:16px;height:16px;
+  font-size:11px;font-weight:700;color:white;border-radius:50%;background:var(--brand);border:2px solid white}
+#destinations .quiet:is(:hover,:focus-visible) span {background:var(--badge)}
+#destinations button:is(:hover,:focus-visible) span {filter:none;opacity:1;transform:translateY(-3px)}
+#destinations button:active span {transform:scale(.95)}
+.explain {display:flex;align-items:center;gap:10px;margin-top:12px;min-height:54px;padding:10px 16px;font-size:14px;line-height:1.65;color:var(--secondary);
+  background:linear-gradient(105deg,#e5f3ff,#f0faff 77%,#e5fbf8);border-radius:12px}
+.explain svg {color:var(--brand)}
+.explain strong {color:var(--action);white-space:nowrap}
+/* 上下两排图标间的分流路径。小屏自然收回装饰，仍用角标表达选中。 */
+.channel-links {display:none}
+@media(min-width:721px) {
+  .network {display:grid;grid-template-columns:minmax(0,1fr);--corridor:clamp(80px,calc(28vh - 80px),246px)}
+  #purposes {grid-row:1}
+  .network #destinations,.channel-links {grid-area:2/1}
+  .network #destinations {row-gap:var(--corridor)}
+  .channel-links {display:grid;place-items:center;align-self:center;position:relative;isolation:isolate;height:var(--corridor);pointer-events:none}
+  .channel-links>svg {width:100%;height:100%;position:absolute;inset:0;overflow:visible;stroke:#8aceff}
+  .channel-links path {stroke-width:1.25;opacity:.7;vector-effect:non-scaling-stroke;transition:stroke .24s}
+  .channel-links g {transition:opacity .2s}
+  .channel-links .muted {opacity:.15}
+  .channel-links .lit path {stroke:var(--brand);stroke-width:1.65}
+  .channel-links circle {fill:#3ca9ff;stroke:none}
+  .channel-links .lit circle {fill:var(--brand)}
+  .channel-links g path+path {opacity:0;stroke:#00a3fb;stroke-width:3;stroke-dasharray:.14 1;filter:drop-shadow(0 0 3px #52efee)}
+  .channel-links span {display:grid;place-items:center;position:relative;border:2px solid white;border-radius:50%;width:clamp(50px,7.6vh,88px);
+    aspect-ratio:1;background:linear-gradient(140deg,#fff,#e2f3ff);box-shadow:0 0 0 5px #d7f4ffaa,0 0 0 6px #93cfff88,0 8px 22px #0073eb30,0 0 40px #8efdee91}
+  .channel-links span svg {width:74%;height:74%}
+  .explain {grid-row:3}
+  .network.linked .channel-links g:not(.muted) path+path {animation:connect-channels .86s ease-out .12s}
+  @keyframes connect-channels {from {stroke-dashoffset:.15;opacity:0}25% {opacity:1}to {stroke-dashoffset:-1;opacity:.7}}
+}
+@media(max-width:1180px) {
+  .coverage {grid-template-columns:28% 69%;gap:3%}
+  #destinations button {font-size:13px}
+  #destinations span {width:42px}
+  .coverage .copy p {font-size:14px}
+  #purposes button {font-size:14px}
+}
+@media(min-width:961px) and (max-aspect-ratio:1/1) and (min-height:1100px) {
+  #channels .coverage {display:flex;flex-direction:column;gap:44px}
+  .coverage .copy {text-align:center}
+  .coverage .copy .eyebrow {justify-content:center}
+  .coverage br {display:none}
+  .coverage .copy p {max-width:none}
+  .network {width:100%}
+  #destinations button span {width:64px}
+}
+@media(max-width:960px) {
+  .coverage {display:flex;flex-direction:column;gap:22px;padding-block:48px}
+  .coverage .copy {text-align:center}
+  .coverage .copy .eyebrow {justify-content:center}
+  .coverage .copy h2 {margin-bottom:8px}
+  .coverage br {display:none}
+  .coverage .copy p {margin:0;text-wrap:balance}
+  .network {width:100%}
+  #purposes {justify-content:space-evenly}
+}
+@media(max-width:720px) {
+  .coverage {padding-block:22px;gap:14px}
+  #purposes {display:grid;grid-template-columns:repeat(3,1fr);gap:0;margin-bottom:8px}
+  #purposes button {min-height:44px;padding:0 2px}
+  #purposes button:after {inset:auto 22% 0;height:2px}
+  #destinations {grid-template-columns:repeat(4,1fr);row-gap:0}
+  #destinations span {width:38px;border-radius:11px}
+  #destinations span:after {inset:-4px;border-radius:14px}
+  #destinations button {gap:7px;padding-block:10px 7px}
+  .explain {display:grid;grid-template-columns:auto 1fr;gap:4px 6px;min-height:98px;align-content:center;margin-top:10px;padding:10px 14px;font-size:13px}
+  .explain span {grid-column:1/-1;text-wrap:balance}
+}
+@media(max-width:380px) {
+  #destinations button {font-size:12px}
+  .coverage .copy h2 {font-size:23px}
+  .coverage .copy p {font-size:13px}
+}
