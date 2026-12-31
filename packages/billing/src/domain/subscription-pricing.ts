@@ -24,28 +24,31 @@ export function billingCycleToMonths(cycle: BillingCycle): number {
   return cycle === 'MONTHLY' ? 1 : cycle === 'QUARTERLY' ? 3 : 12;
 }
 
+const BEIJING_OFFSET_MS = 8 * 3_600_000;
+
 /**
- * 按 UTC 自然月递推：防止 1 月 31 日 + 1 月溢出到 3 月，钳位至目标月最后一天
+ * 按北京时间（UTC+8）自然月递推：防止 1 月 31 日 + 1 月溢出到 3 月，钳位至目标月最后一天；
+ * 与 refund-value.ts 的 serviceMonthBoundary 保持单一真源，杜绝 24 小时跨日边界错位（899 B-14 / D4）。
  */
 export function addCalendarMonths(baseDate: Date, months: number): Date {
-  const year = baseDate.getUTCFullYear();
-  const month = baseDate.getUTCMonth() + months;
-  const day = baseDate.getUTCDate();
+  const bj = new Date(baseDate.getTime() + BEIJING_OFFSET_MS);
+  const year = bj.getUTCFullYear();
+  const month = bj.getUTCMonth() + months;
+  const day = bj.getUTCDate();
   const targetYear = year + Math.floor(month / 12);
   const targetMonth = ((month % 12) + 12) % 12;
   const maxDayInTargetMonth = new Date(Date.UTC(targetYear, targetMonth + 1, 0)).getUTCDate();
   const clampedDay = Math.min(day, maxDayInTargetMonth);
-  return new Date(
-    Date.UTC(
-      targetYear,
-      targetMonth,
-      clampedDay,
-      baseDate.getUTCHours(),
-      baseDate.getUTCMinutes(),
-      baseDate.getUTCSeconds(),
-      baseDate.getUTCMilliseconds(),
-    ),
+  const targetBjMs = Date.UTC(
+    targetYear,
+    targetMonth,
+    clampedDay,
+    bj.getUTCHours(),
+    bj.getUTCMinutes(),
+    bj.getUTCSeconds(),
+    bj.getUTCMilliseconds(),
   );
+  return new Date(targetBjMs - BEIJING_OFFSET_MS);
 }
 
 /** 计算两个时间点之间的天数（向上取整，最低 0 天） */

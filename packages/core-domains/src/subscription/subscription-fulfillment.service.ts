@@ -387,11 +387,13 @@ export async function applyFulfillmentInTx(
         currentPeriodPaidMicros: nextPeriodPaidMicros,
       });
 
+      // 899 B-09：仅更新当前主订单对应的待发月赠点数，严禁污染后续已付费提前续费订单的待发计划
       await deps.subStore.updatePendingMonthlyGrantPoints(
         params.tx,
         params.tenantId,
         sub.id,
         line.monthlyGrantPoints,
+        sub.lastOrderId,
       );
 
       const nextBillMonthEnd = addCalendarMonths(params.anchorTime, 1);

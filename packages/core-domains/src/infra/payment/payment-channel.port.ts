@@ -15,7 +15,7 @@ export interface ChannelRefundResult {
   readonly outRefundNo: string;
   readonly providerRefundId: string;
   readonly refundAmountMicros: number;
-  readonly status: 'PENDING' | 'SUCCEEDED' | 'FAILED' | 'CLOSED';
+  readonly status: 'PENDING' | 'SUCCEEDED' | 'FAILED' | 'CLOSED' | 'NOT_FOUND';
   readonly refundedAt?: Date;
   readonly failReason?: string;
 }

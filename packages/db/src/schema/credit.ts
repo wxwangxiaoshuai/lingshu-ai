@@ -240,5 +240,6 @@ export const creditLedgerAllocations = pgTable(
   },
   (t) => [
     index('idx_credit_alloc_tenant_ledger').on(t.tenantId, t.ledgerId, t.id),
+    index('idx_credit_alloc_tenant_bucket').on(t.tenantId, t.bucketId, t.ledgerId),
   ],
 );

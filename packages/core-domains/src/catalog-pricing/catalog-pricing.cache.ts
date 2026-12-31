@@ -83,6 +83,53 @@ export function createRedisCatalogPricingCache(
     }
   }
 
+/** 899 D-007：带版本单调校验的缓存回填 Lua（仅当 Key 不存在或新版本 >= 现存版本时写入，防并发改价旧值回填） */
+const LUA_SET_VERSIONED_JSON = `
+local key = KEYS[1]
+local payload = ARGV[1]
+local newVer = tonumber(ARGV[2])
+local ttl = tonumber(ARGV[3])
+local existing = redis.call('GET', key)
+if existing then
+  local ok, decoded = pcall(cjson.decode, existing)
+  if ok and type(decoded) == 'table' and tonumber(decoded.version or '0') > newVer then
+    return 0
+  end
+end
+redis.call('SET', key, payload, 'EX', ttl)
+return 1
+`;
+
+  async function setVersionedJson(key: string, value: { readonly version: number }): Promise<void> {
+    try {
+      if (typeof redis.eval === 'function') {
+        await withRedisTimeout(
+          redis.eval(
+            LUA_SET_VERSIONED_JSON,
+            1,
+            key,
+            JSON.stringify(value),
+            String(value.version),
+            String(CATALOG_PRICING_CACHE_TTL_SECONDS),
+          ),
+          policy.redisTimeoutMs,
+          'catalog-pricing:set-versioned',
+        );
+        return;
+      }
+      await withRedisTimeout(
+        redis.set(key, JSON.stringify(value), 'EX', CATALOG_PRICING_CACHE_TTL_SECONDS),
+        policy.redisTimeoutMs,
+        'catalog-pricing:set',
+      );
+    } catch (err) {
+      logger.warn(
+        { err, key, cacheName: policy.name, sensitivity: policy.sensitivity },
+        '回填平台目录/计价 Redis 缓存失败或超时，忽略并继续',
+      );
+    }
+  }
+
   async function setJson(key: string, value: unknown): Promise<void> {
     try {
       await withRedisTimeout(
@@ -120,7 +167,7 @@ export function createRedisCatalogPricingCache(
       const hit = await getJson<CatalogSkuEntity>(RedisKeys.catalogSku(skuCode));
       return hit ? hydrateSku(hit) : null;
     },
-    setSku: (skuCode, entity) => setJson(RedisKeys.catalogSku(skuCode), entity),
+    setSku: (skuCode, entity) => setVersionedJson(RedisKeys.catalogSku(skuCode), entity),
     async getActiveSkus() {
       const hit = await getJson<CatalogSkuEntity[]>(RedisKeys.catalogActiveList());
       return hit ? hit.map(hydrateSku) : null;
@@ -132,7 +179,7 @@ export function createRedisCatalogPricingCache(
       const hit = await getJson<PricingMeterEntity>(RedisKeys.pricingMeter(meterKey));
       return hit ? hydrateMeter(hit) : null;
     },
-    setMeter: (meterKey, entity) => setJson(RedisKeys.pricingMeter(meterKey), entity),
+    setMeter: (meterKey, entity) => setVersionedJson(RedisKeys.pricingMeter(meterKey), entity),
     async getActiveMeters() {
       const hit = await getJson<PricingMeterEntity[]>(RedisKeys.pricingActiveList());
       return hit ? hit.map(hydrateMeter) : null;

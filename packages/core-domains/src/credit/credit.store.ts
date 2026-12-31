@@ -184,6 +184,8 @@ export interface CreditStorePort {
   pendingFeeClock(tx: CreditTxHandle): Promise<Date>;
   updatePendingFee(tx: CreditTxHandle, tenantId: TenantId, holdId: HoldId,
     pendingFee: Record<string, unknown>, expiresAt: Date): Promise<void>;
+  appendLatePendingFeeEvidence(tx: CreditTxHandle, tenantId: TenantId, holdId: HoldId,
+    lateEvidence: readonly Record<string, unknown>[]): Promise<void>;
   markHoldReleased(
     tx: CreditTxHandle,
     tenantId: TenantId,
@@ -470,6 +472,8 @@ export function createPgCreditStore(db: LingShuDb): CreditStorePort {
     pendingFeeClock: tx => creditRepository.pendingFeeClock(asPg(tx)),
     updatePendingFee: (tx, tenantId, holdId, pendingFee, expiresAt) =>
       creditRepository.updatePendingFee(asPg(tx), tenantId, holdId, pendingFee, expiresAt),
+    appendLatePendingFeeEvidence: (tx, tenantId, holdId, lateEvidence) =>
+      creditRepository.appendLatePendingFeeEvidence(asPg(tx), tenantId, holdId, lateEvidence),
     markHoldReleased: (tx, tenantId, holdId, reason, settledAt) =>
       creditRepository.markHoldReleased(asPg(tx), tenantId, holdId, reason, settledAt),
     async markHoldExpiredIfStillHeld(tx, tenantId, holdId, now) {

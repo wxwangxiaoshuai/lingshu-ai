@@ -38,7 +38,8 @@ export function rescheduleSubscriptionSegments(
   let lastEffectiveEnd: Date | null = null;
 
   for (const seg of ordered) {
-    if (revokedSegmentIds.has(seg.segmentId) || seg.state === 'REVOKED') {
+    // 899 B-06：仅本批被撤销的段才触发后续同链段前移；历史 COMPLETED / 历史 REVOKED 段原样保留，严禁污染当前活跃链
+    if (revokedSegmentIds.has(seg.segmentId)) {
       hasRevokedBefore = true;
       results.push({
         segmentId: seg.segmentId,
@@ -49,6 +50,25 @@ export function rescheduleSubscriptionSegments(
         state: 'REVOKED',
       });
       continue;
+    }
+
+    if (seg.state === 'REVOKED' || seg.state === 'COMPLETED') {
+      results.push({
+        segmentId: seg.segmentId,
+        orderId: seg.orderId,
+        startAt: seg.startAt,
+        endAt: seg.endAt,
+        shifted: false,
+        state: seg.state,
+      });
+      continue;
+    }
+
+    // 跨断档链条重置：若前序活跃段与当前段不连续且尚未发生本批撤销，重新建立链起点锚点
+    if (!hasRevokedBefore && lastEffectiveEnd && seg.startAt.getTime() > lastEffectiveEnd.getTime()) {
+      chainAnchor = seg.anchorAt;
+      cumulativeMonths = 0;
+      lastEffectiveEnd = null;
     }
 
     if (!chainAnchor) {

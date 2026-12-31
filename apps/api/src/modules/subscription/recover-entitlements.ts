@@ -1,4 +1,5 @@
 import { AppError, SUBSCRIPTION_BIZ_DOMAIN, type RecoverEntitlements, type TenantContext } from '@lingshu/shared';
+import { subscriptionSegmentRepository } from '@lingshu/db';
 import type { OrderFulfillmentHandler, OrderService } from '@lingshu/core-domains/order';
 import type { SubscriptionStore } from '@lingshu/core-domains/subscription';
 
@@ -25,10 +26,12 @@ export function createEntitlementRecovery(
         throw AppError.conflict('退款记录不匹配或无需回收');
       }
       if (record.rollbackStatus === 'ROLLED_BACK') return;
-      // 旧单不得覆盖之后购买或续费形成的权益，变更链必须先重算。
+      // 旧单不得覆盖之后购买或续费形成的权益；但拥有 liveSegments 的多单链历史订单支持通过服务段重排安全补办（899 BUG-6）
       if (order.bizType !== 'CREDIT_PACK_PURCHASE' && order.bizType !== 'TRIAL_PACK_PURCHASE') {
         const sub = await store.ensureAndLockSubscription(tx, tenantId, new Date());
-        if (sub.lastOrderId !== orderId || (sub.pendingOrderId && sub.pendingOrderId !== orderId)) {
+        const segments = await subscriptionSegmentRepository.listSegmentsByTenant(tx, tenantId);
+        const hasLiveSegment = segments.some((s) => s.orderId === orderId && s.state !== 'REVOKED' && s.state !== 'COMPLETED');
+        if (!hasLiveSegment && (sub.lastOrderId !== orderId || (sub.pendingOrderId && sub.pendingOrderId !== orderId))) {
           throw AppError.conflict('订阅来源已变化，需要先核对后续订单');
         }
       }

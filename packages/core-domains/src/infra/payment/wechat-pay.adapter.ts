@@ -25,6 +25,8 @@ export interface WechatPayProdConfig {
   readonly privateKey: string;
   readonly apiV3Key: string;
   readonly platformPublicKey: string;
+  /** 可选多证书/公钥映射（按 Wechatpay-Serial 索引），支持微信平台证书平滑轮换 */
+  readonly platformPublicKeys?: Readonly<Record<string, string>>;
   readonly notifyUrl: string;
   readonly refundNotifyUrl: string;
 }
@@ -421,11 +423,13 @@ function createMockWechatAdapter(
       state.calls.queryRefund += 1;
       const rfd = state.refunds.get(input.outRefundNo);
       if (!rfd) {
-        throw AppError.of({
-          code: 'PAYMENT_GATEWAY_FAILED',
-          httpStatus: 404,
-          message: '渠道退款单不存在',
-        });
+        return {
+          outRefundNo: input.outRefundNo,
+          providerRefundId: '',
+          refundAmountMicros: 0,
+          status: 'NOT_FOUND',
+          failReason: 'CHANNEL_REFUND_NOT_FOUND',
+        };
       }
       return {
         outRefundNo: rfd.outRefundNo,
@@ -545,10 +549,34 @@ function createProdWechatAdapter(
     return 'PENDING';
   }
 
+  function parseSafeDate(value: unknown, fallback?: Date): Date {
+    if (typeof value === 'string' && value.trim()) {
+      const parsed = new Date(value);
+      if (!Number.isNaN(parsed.getTime())) return parsed;
+    }
+    return fallback ?? new Date();
+  }
+
+  function assertWechatMerchantAndCurrency(data: Record<string, unknown>, checkAppId: boolean): void {
+    if (typeof data.mchid === 'string' && data.mchid !== cfg.mchId) {
+      throw AppError.of({ code: 'PAYMENT_SIGNATURE_INVALID', httpStatus: 400, message: '微信回调商户号不匹配' });
+    }
+    if (checkAppId && typeof data.appid === 'string' && data.appid !== cfg.appId) {
+      throw AppError.of({ code: 'PAYMENT_SIGNATURE_INVALID', httpStatus: 400, message: '微信回调应用 ID 不匹配' });
+    }
+    const amountObj = data.amount as { currency?: unknown } | undefined;
+    if (typeof amountObj?.currency === 'string' && amountObj.currency !== 'CNY') {
+      throw AppError.of({ code: 'PAYMENT_AMOUNT_MISMATCH', httpStatus: 400, message: '微信回调币种非 CNY' });
+    }
+  }
+
   function verifyAndDecryptCallback(input: VerifyCallbackInput): Record<string, unknown> {
     const timestamp = getHeader(input.headers, 'wechatpay-timestamp');
     const nonce = getHeader(input.headers, 'wechatpay-nonce');
     const signature = getHeader(input.headers, 'wechatpay-signature');
+    const serial = getHeader(input.headers, 'wechatpay-serial');
+    const publicKeyPem =
+      (serial && cfg.platformPublicKeys?.[serial]) ? cfg.platformPublicKeys[serial]! : cfg.platformPublicKey;
     if (
       !timestamp ||
       !nonce ||
@@ -558,7 +586,7 @@ function createProdWechatAdapter(
         timestamp,
         nonce,
         signatureBase64: signature,
-        platformPublicKeyPem: cfg.platformPublicKey,
+        platformPublicKeyPem: publicKeyPem,
       })
     ) {
       throw AppError.of({
@@ -616,12 +644,13 @@ function createProdWechatAdapter(
         retryable,
       });
     }
-    const amountObj = (data.amount ?? {}) as { total?: number; payer_total?: number };
+    const amountObj = (data.amount ?? {}) as { total?: number; payer_total?: number; currency?: string };
+    assertWechatMerchantAndCurrency(data, true);
     return {
       outTradeNo: String(data.out_trade_no ?? outTradeNo),
-      providerTransactionId: String(data.transaction_id ?? ''),
+      providerTransactionId: typeof data.transaction_id === 'string' ? data.transaction_id.trim() : '',
       paidAmountMicros: fenToMicros(Number(amountObj.total ?? 0)),
-      paidAt: typeof data.success_time === 'string' ? new Date(data.success_time) : new Date(),
+      paidAt: parseSafeDate(data.success_time),
       tradeState: mapWechatTradeState(data.trade_state),
     };
   };
@@ -707,12 +736,13 @@ function createProdWechatAdapter(
 
     async verifyAndParsePayCallback(input: VerifyCallbackInput): Promise<ChannelPaymentResult> {
       const data = verifyAndDecryptCallback(input);
+      assertWechatMerchantAndCurrency(data, true);
       const amountObj = (data.amount ?? {}) as { total?: number };
       return {
         outTradeNo: String(data.out_trade_no ?? ''),
-        providerTransactionId: String(data.transaction_id ?? ''),
+        providerTransactionId: typeof data.transaction_id === 'string' ? data.transaction_id.trim() : '',
         paidAmountMicros: fenToMicros(Number(amountObj.total ?? 0)),
-        paidAt: typeof data.success_time === 'string' ? new Date(data.success_time) : new Date(),
+        paidAt: parseSafeDate(data.success_time),
         tradeState: mapWechatTradeState(data.trade_state),
       };
     },
@@ -744,13 +774,23 @@ function createProdWechatAdapter(
         providerRefundId: String(data.refund_id ?? ''),
         refundAmountMicros: fenToMicros(Number(amountObj.refund ?? microsToFen(input.refundAmountMicros))),
         status: mapWechatRefundStatus(data.status),
-        refundedAt: typeof data.success_time === 'string' ? new Date(data.success_time) : undefined,
+        refundedAt: typeof data.success_time === 'string' ? parseSafeDate(data.success_time) : undefined,
       };
     },
 
     async queryRefund(input): Promise<ChannelRefundResult> {
       const urlPath = `/v3/refund/domestic/refunds/${encodeURIComponent(input.outRefundNo)}`;
       const { status, data } = await requestWechat('GET', urlPath);
+      // 仅当微信明确返回 404 RESOURCE_NOT_EXISTS 时标记为 NOT_FOUND，由服务层结合保护窗口与 providerRefundId 决策
+      if (status === 404 && data.code === 'RESOURCE_NOT_EXISTS') {
+        return {
+          outRefundNo: input.outRefundNo,
+          providerRefundId: '',
+          refundAmountMicros: 0,
+          status: 'NOT_FOUND',
+          failReason: 'CHANNEL_REFUND_NOT_FOUND',
+        };
+      }
       if (status >= 400) {
         const retryable = isRetryableWechatHttpStatus(status);
         throw AppError.of({
@@ -763,22 +803,23 @@ function createProdWechatAdapter(
       const amountObj = (data.amount ?? {}) as { refund?: number };
       return {
         outRefundNo: String(data.out_refund_no ?? input.outRefundNo),
-        providerRefundId: String(data.refund_id ?? ''),
+        providerRefundId: typeof data.refund_id === 'string' ? data.refund_id.trim() : '',
         refundAmountMicros: fenToMicros(Number(amountObj.refund ?? 0)),
         status: mapWechatRefundStatus(data.status),
-        refundedAt: typeof data.success_time === 'string' ? new Date(data.success_time) : undefined,
+        refundedAt: typeof data.success_time === 'string' ? parseSafeDate(data.success_time) : undefined,
       };
     },
 
     async verifyAndParseRefundCallback(input: VerifyCallbackInput): Promise<ChannelRefundResult> {
       const data = verifyAndDecryptCallback(input);
+      assertWechatMerchantAndCurrency(data, false);
       const amountObj = (data.amount ?? {}) as { refund?: number };
       return {
         outRefundNo: String(data.out_refund_no ?? ''),
-        providerRefundId: String(data.refund_id ?? ''),
+        providerRefundId: typeof data.refund_id === 'string' ? data.refund_id.trim() : '',
         refundAmountMicros: fenToMicros(Number(amountObj.refund ?? 0)),
         status: mapWechatRefundStatus(data.refund_status),
-        refundedAt: typeof data.success_time === 'string' ? new Date(data.success_time) : undefined,
+        refundedAt: typeof data.success_time === 'string' ? parseSafeDate(data.success_time) : undefined,
       };
     },
   };

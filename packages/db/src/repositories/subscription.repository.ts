@@ -276,6 +276,7 @@ export const subscriptionRepository = {
     tenantId: TenantId,
     subscriptionId: SubscriptionId,
     grantPoints: number,
+    sourceOrderId?: string | null,
   ): Promise<void> {
     await tx
       .update(subscriptionCreditSchedules)
@@ -286,6 +287,7 @@ export const subscriptionRepository = {
           eq(subscriptionCreditSchedules.subscriptionId, subscriptionId),
           eq(subscriptionCreditSchedules.status, 'PENDING'),
           eq(subscriptionCreditSchedules.grantType, 'MONTHLY_GRANT'),
+          ...(sourceOrderId ? [eq(subscriptionCreditSchedules.sourceOrderId, sourceOrderId)] : []),
         ),
       );
   },
@@ -295,6 +297,7 @@ export const subscriptionRepository = {
     tenantId: TenantId,
     subscriptionId: SubscriptionId,
     cancelledByOrderId: string,
+    sourceOrderId?: string | null,
   ): Promise<void> {
     await tx
       .update(subscriptionCreditSchedules)
@@ -304,6 +307,7 @@ export const subscriptionRepository = {
           eq(subscriptionCreditSchedules.tenantId, tenantId),
           eq(subscriptionCreditSchedules.subscriptionId, subscriptionId),
           eq(subscriptionCreditSchedules.status, 'PENDING'),
+          ...(sourceOrderId ? [eq(subscriptionCreditSchedules.sourceOrderId, sourceOrderId)] : []),
         ),
       );
   },

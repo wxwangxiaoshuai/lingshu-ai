@@ -148,4 +148,82 @@ describe('952 服务段跨单重排与预约到期回放纯函数', () => {
     });
     expect(decision.decision).toBe('MANUAL_REVIEW');
   });
+
+  it('899 B-06: 存在历史 COMPLETED 或历史 REVOKED 段时，撤销当前段不得将未来段倒退或拉动无关活跃段', () => {
+    const resGap = rescheduleSubscriptionSegments(
+      [
+        {
+          segmentId: 'old_done',
+          orderId: 'o1',
+          anchorAt: new Date('2025-01-01T00:00:00.000Z'),
+          startAt: new Date('2025-01-01T00:00:00.000Z'),
+          endAt: new Date('2025-02-01T00:00:00.000Z'),
+          monthCount: 1,
+          state: 'COMPLETED',
+        },
+        {
+          segmentId: 'cur_active',
+          orderId: 'o2',
+          anchorAt: new Date('2025-08-01T00:00:00.000Z'),
+          startAt: new Date('2025-08-01T00:00:00.000Z'),
+          endAt: new Date('2025-09-01T00:00:00.000Z'),
+          monthCount: 1,
+          state: 'ACTIVE',
+        },
+        {
+          segmentId: 'next_sched',
+          orderId: 'o3',
+          anchorAt: new Date('2025-08-01T00:00:00.000Z'),
+          startAt: new Date('2025-09-01T00:00:00.000Z'),
+          endAt: new Date('2025-10-01T00:00:00.000Z'),
+          monthCount: 1,
+          state: 'SCHEDULED',
+        },
+      ],
+      new Set(['cur_active']),
+      new Date('2025-08-15T00:00:00.000Z'),
+    );
+    expect(resGap[0]).toMatchObject({ segmentId: 'old_done', state: 'COMPLETED', shifted: false });
+    expect(resGap[1]).toMatchObject({ segmentId: 'cur_active', state: 'REVOKED' });
+    // 未来段前移到 2025-08-15，绝不倒退到 2025-02-01
+    expect(resGap[2]!.startAt.toISOString()).toBe('2025-08-15T00:00:00.000Z');
+    expect(resGap[2]!.endAt.toISOString()).toBe('2025-09-15T00:00:00.000Z');
+
+    const resHistRevoked = rescheduleSubscriptionSegments(
+      [
+        {
+          segmentId: 'hist_revoked',
+          orderId: 'o0',
+          anchorAt: new Date('2025-01-01T00:00:00.000Z'),
+          startAt: new Date('2025-01-01T00:00:00.000Z'),
+          endAt: new Date('2025-02-01T00:00:00.000Z'),
+          monthCount: 1,
+          state: 'REVOKED',
+        },
+        {
+          segmentId: 'cur_active',
+          orderId: 'o2',
+          anchorAt: new Date('2025-08-01T00:00:00.000Z'),
+          startAt: new Date('2025-08-01T00:00:00.000Z'),
+          endAt: new Date('2025-09-01T00:00:00.000Z'),
+          monthCount: 1,
+          state: 'ACTIVE',
+        },
+        {
+          segmentId: 'next_sched',
+          orderId: 'o3',
+          anchorAt: new Date('2025-08-01T00:00:00.000Z'),
+          startAt: new Date('2025-09-01T00:00:00.000Z'),
+          endAt: new Date('2025-10-01T00:00:00.000Z'),
+          monthCount: 1,
+          state: 'SCHEDULED',
+        },
+      ],
+      new Set(['next_sched']),
+      new Date('2025-08-15T00:00:00.000Z'),
+    );
+    // 仅撤销未来段时，当前活跃段不受历史 REVOKED 段影响
+    expect(resHistRevoked[1]).toMatchObject({ segmentId: 'cur_active', shifted: false });
+    expect(resHistRevoked[1]!.startAt.toISOString()).toBe('2025-08-01T00:00:00.000Z');
+  });
 });

@@ -38,13 +38,13 @@ redis.call('EXPIRE', key, tonumber(ARGV[3]))
 return 1
 `;
 
-/** 3. 版本守卫同步：仅当 Key 缺失或 newVer >= curVer 时覆写，根除并发乱序覆写致 402 误拒 */
+/** 3. 版本守卫同步：仅当 Key 缺失或 newVer > curVer 时覆写，根除并发乱序及同版本覆写致回补虚高（899 D6） */
 const LUA_SYNC_AVAILABLE = `
 local key = KEYS[1]
 local newVer = tonumber(ARGV[2])
 if redis.call('EXISTS', key) == 1 then
   local curVer = tonumber(redis.call('HGET', key, 'ver') or '0')
-  if newVer < curVer then
+  if newVer <= curVer then
     return 0
   end
 end

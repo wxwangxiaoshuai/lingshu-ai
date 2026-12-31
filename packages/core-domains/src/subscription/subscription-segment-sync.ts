@@ -16,7 +16,6 @@ import {
 } from '@lingshu/db';
 import {
   AppError,
-  MICROS_PER_FEN,
   SUBSCRIPTION_BIZ_DOMAIN,
   type BillingCycle,
   type PlanCode,
@@ -141,26 +140,39 @@ function currentMonthUsed(seg: SubscriptionSegmentRow, buckets: readonly CreditB
   const end = serviceMonthBoundary(seg.anchorAt, index + 1);
   if (at < start || at >= end) return 0n;
   const base = BigInt(Math.max(0, seg.monthlyGrantPoints));
-  const bucket = buckets.find((b) => b.sourceType === 'PLAN_MONTHLY_GRANT' && Number(b.meta?.periodIndex) === index + 1);
-  if (!bucket) return 0n;
-  const used = BigInt(Math.max(0, bucket.totalPoints - bucket.remainingPoints));
+  const monthlyBucket = buckets.find((b) => b.sourceType === 'PLAN_MONTHLY_GRANT' && Number(b.meta?.periodIndex) === index + 1);
+  const deltaBucket = index === 0 ? buckets.find((b) => b.sourceType === 'PLAN_UPGRADE_DELTA') : undefined;
+  const monthlyUsed = monthlyBucket ? BigInt(Math.max(0, monthlyBucket.totalPoints - monthlyBucket.remainingPoints)) : 0n;
+  const deltaUsed = deltaBucket ? BigInt(Math.max(0, deltaBucket.totalPoints - deltaBucket.remainingPoints)) : 0n;
+  const used = monthlyUsed + deltaUsed;
   return used > base ? base : used;
 }
 
-/** 按真实当月用量给出未截断的退款分数，尾差留给支付分摊 */
-function segmentRefundFraction(seg: SubscriptionSegmentRow, buckets: readonly CreditBucketRow[], at: Date): RefundFraction {
-  if (at.getTime() <= seg.startAt.getTime()) return { numerator: BigInt(seg.paidMicros), denominator: 1n };
+/** 按真实当月用量给出未截断的退款分数，尾差留给支付分摊；totalValueMicros 纳入升档转入残值（899 B-05） */
+function segmentRefundFraction(
+  seg: SubscriptionSegmentRow,
+  buckets: readonly CreditBucketRow[],
+  at: Date,
+  totalValueMicros: bigint,
+): RefundFraction {
+  const effectivePaidMicros = totalValueMicros > 0n ? totalValueMicros : BigInt(seg.paidMicros);
+  if (at.getTime() <= seg.startAt.getTime()) return { numerator: effectivePaidMicros, denominator: 1n };
   if (at.getTime() >= seg.endAt.getTime()) return { numerator: 0n, denominator: 1n };
   const prices = seg.purchasePrices;
   const monthCount = seg.monthCount;
   if (prices && (monthCount === 1 || monthCount === 3 || monthCount === 12)) {
     const monthlyBase = BigInt(Math.max(0, seg.monthlyGrantPoints));
-    const bonus = buckets.find((b) => b.sourceType === 'PLAN_YEARLY_BONUS');
-    const bonusUsed = bonus ? BigInt(Math.max(0, bonus.totalPoints - bonus.remainingPoints)) : 0n;
+    const bonusBuckets = buckets.filter(
+      (b) => b.sourceType === 'PLAN_YEARLY_BONUS' || b.sourceType === 'PLAN_UPGRADE_YEARLY_BONUS',
+    );
+    const bonusUsed = bonusBuckets.reduce(
+      (acc, b) => acc + BigInt(Math.max(0, b.totalPoints - b.remainingPoints)),
+      0n,
+    );
     return subscriptionRefundValue({
       anchor: seg.anchorAt,
       at,
-      paidMicros: BigInt(seg.paidMicros),
+      paidMicros: effectivePaidMicros,
       monthlyMicros: BigInt(prices.standardMonthlyMicros),
       quarterlyMicros: BigInt(prices.standardQuarterlyMicros),
       months: Array.from({ length: monthCount }, (_, index) => ({
@@ -172,7 +184,7 @@ function segmentRefundFraction(seg: SubscriptionSegmentRow, buckets: readonly Cr
   }
   const span = BigInt(Math.max(1, seg.endAt.getTime() - seg.startAt.getTime()));
   const rem = BigInt(Math.max(0, seg.endAt.getTime() - at.getTime()));
-  return { numerator: BigInt(seg.paidMicros) * rem, denominator: span };
+  return { numerator: effectivePaidMicros * rem, denominator: span };
 }
 
 export interface PlanAllocationResult {
@@ -189,32 +201,43 @@ export async function computePlanAllocations(
   at: Date,
 ): Promise<PlanAllocationResult> {
   const sources = await subscriptionSegmentRepository.listSourcesBySegmentIds(tx, tenantId, segments.map((s) => s.id));
-  const exposure = await subscriptionSegmentRepository.sumOrderRefundTotals(tx, tenantId, segments.map((s) => s.orderId));
+  // 899 B-05：汇总全部涉及支付单（含升档父来源 paymentId）的历史已退与在途退款敞口
+  const allExposureOrderIds = [...new Set([...segments.map((s) => s.orderId), ...sources.map((s) => s.paymentId)])];
+  const exposure = await subscriptionSegmentRepository.sumOrderRefundTotals(tx, tenantId, allExposureOrderIds);
   const bucketsByOrder = new Map<string, CreditBucketRow[]>();
   for (const orderId of new Set(segments.map((s) => s.orderId))) {
     bucketsByOrder.set(orderId, await creditRepository.findBucketsBySource(tx, tenantId, SUBSCRIPTION_BIZ_DOMAIN, orderId));
   }
-  const byPayment = new Map<string, { paidAt: Date; remaining: bigint; ranges: {
+  const byPayment = new Map<string, { paidAt: Date; remaining: bigint; exposureApplied: boolean; ranges: {
     raw: RefundFraction; inheritedCapMicros: bigint; returnedMicros: bigint; pendingMicros: bigint;
   }[] }>();
   for (const seg of segments) {
-    const raw = segmentRefundFraction(seg, bucketsByOrder.get(seg.orderId) ?? [], at);
     const segSources = sources.filter((s) => s.segmentId === seg.id);
     const rows = segSources.length ? segSources : [{
       paymentId: seg.orderId, contributionMicros: seg.paidMicros, cashCapMicros: seg.paidMicros,
     }];
     const totalContrib = rows.reduce((acc, s) => acc + BigInt(Math.max(0, s.contributionMicros)), 0n);
+    const raw = segmentRefundFraction(seg, bucketsByOrder.get(seg.orderId) ?? [], at, totalContrib);
     for (const src of rows) {
       const share = totalContrib > 0n ? BigInt(src.contributionMicros) : 1n;
       const denom = totalContrib > 0n ? totalContrib : 1n;
       const money = exposure.get(src.paymentId) ?? { returnedMicros: 0n, pendingMicros: 0n };
-      const cur = byPayment.get(src.paymentId) ?? { paidAt: seg.createdAt, remaining: 0n, ranges: [] };
+      const cur = byPayment.get(src.paymentId) ?? {
+        paidAt: seg.createdAt,
+        remaining: 0n,
+        exposureApplied: false,
+        ranges: [],
+      };
       cur.remaining += BigInt(src.cashCapMicros);
+      // 同一 paymentId 覆盖多个服务段时，其历史已退/在途敞口仅在首段扣减一次，防重复扣减少退
+      const returnedForRange = cur.exposureApplied ? 0n : money.returnedMicros;
+      const pendingForRange = cur.exposureApplied ? 0n : money.pendingMicros;
+      cur.exposureApplied = true;
       cur.ranges.push({
         raw: { numerator: raw.numerator * share, denominator: raw.denominator * denom },
         inheritedCapMicros: BigInt(src.cashCapMicros),
-        returnedMicros: money.returnedMicros,
-        pendingMicros: money.pendingMicros,
+        returnedMicros: returnedForRange,
+        pendingMicros: pendingForRange,
       });
       byPayment.set(src.paymentId, cur);
     }
@@ -234,4 +257,3 @@ export async function computePlanAllocations(
   const totalMicros = allocated.payments.reduce((sum, p) => sum + p.amountMicros, 0n);
   return { totalMicros, manualReviewMicros: allocated.manualReviewMicros, allocations };
 }
-void MICROS_PER_FEN;

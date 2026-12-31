@@ -96,7 +96,8 @@ export function createCreditMaintenanceJobs(deps: {
         }
 
         try {
-          const now = new Date();
+          // 899 HIGH-4：统一使用 PG clock_timestamp() 作为 pendingFee 权威时钟源，避免多节点时钟偏移提前免单
+          const now = await deps.store.withAdminTx((tx) => deps.store.pendingFeeClock(tx));
           await settlePendingFees(opts, now, traceId, handle);
           const expired = await deps.store.withAdminTx((tx) =>
             deps.store.findExpiredHoldKeys(tx, {
@@ -119,10 +120,11 @@ export function createCreditMaintenanceJobs(deps: {
           for (const [tenantId, holdIds] of byTenant) {
             await handle.checkpoint('remote');
             try {
-              const syncPayload = await deps.store.withTenantTx(tenantId, async (tx) => {
+              const txRes = await deps.store.withTenantTx(tenantId, async (tx) => {
                 const acc = await deps.store.ensureAndLockAccount(tx, tenantId);
                 await handle.checkpoint('remote');
                 let releasedSum = 0;
+                let txExpiredCount = 0;
                 for (const holdId of holdIds) {
                   const hold = await deps.store.findHoldById(tx, tenantId, holdId);
                   const dispatch = hold?.meta.modelDispatch;
@@ -137,7 +139,7 @@ export function createCreditMaintenanceJobs(deps: {
                   const updated = await deps.store.markHoldExpiredIfStillHeld(tx, tenantId, holdId, now);
                   if (updated) {
                     releasedSum += updated.estimatedPoints;
-                    expiredCount += 1;
+                    txExpiredCount += 1;
                   }
                 }
                 // 若目标 Hold 均已被并发结算/释放，跳过版本更新与 Redis 刷新
@@ -157,14 +159,15 @@ export function createCreditMaintenanceJobs(deps: {
                   overdraftPoints: acc.overdraftPoints,
                   now,
                 });
-                return { signedNet, version: updatedAcc.version };
+                return { txExpiredCount, signedNet, version: updatedAcc.version };
               });
 
-              if (syncPayload) {
+              if (txRes) {
+                expiredCount += txRes.txExpiredCount;
                 await deps.gate.syncAvailable(
                   tenantId,
-                  syncPayload.signedNet,
-                  syncPayload.version,
+                  txRes.signedNet,
+                  txRes.version,
                   deps.redisAvailTtlSeconds,
                 );
               }
@@ -202,29 +205,53 @@ export function createCreditMaintenanceJobs(deps: {
         }
 
         try {
-          const tenantIds = opts.tenantId
-            ? [opts.tenantId]
-            : await deps.store.withAdminTx((tx) =>
-                deps.store.findTenantIdsWithExpiredBuckets(tx, new Date(), opts.batchSize ?? 200),
-              );
-
+          const batchSize = opts.batchSize ?? 200;
+          const MAX_PAGES = 20;
+          const attemptedTenants = new Set<TenantId>();
+          let scannedTenants = 0;
           let expiredPointsTotal = 0;
           let failedTenants = 0;
 
-          for (const tenantId of tenantIds) {
+          if (opts.tenantId) {
             await handle.checkpoint('remote');
+            scannedTenants = 1;
             try {
-              expiredPointsTotal += await deps.creditService.expireTenantBuckets(tenantId, traceId);
+              expiredPointsTotal += await deps.creditService.expireTenantBuckets(opts.tenantId, traceId);
             } catch (err) {
               failedTenants += 1;
               deps.logger.error(
-                { err, traceId, tenantId, actorId: SYSTEM_CREDIT_ACTOR_ID },
+                { err, traceId, tenantId: opts.tenantId, actorId: SYSTEM_CREDIT_ACTOR_ID },
                 '过期积分桶核销扫表租户处理失败',
               );
             }
+          } else {
+            // 899 D-002：有界多页排空并跳过本轮失败毒丸租户，避免月末集中到期 >200 户饥饿
+            for (let page = 0; page < MAX_PAGES; page += 1) {
+              const rawTenantIds = await deps.store.withAdminTx((tx) =>
+                deps.store.findTenantIdsWithExpiredBuckets(tx, new Date(), batchSize + attemptedTenants.size),
+              );
+              const freshTenantIds = rawTenantIds.filter((id) => !attemptedTenants.has(id)).slice(0, batchSize);
+              if (freshTenantIds.length === 0) break;
+
+              for (const tenantId of freshTenantIds) {
+                attemptedTenants.add(tenantId);
+                scannedTenants += 1;
+                await handle.checkpoint('remote');
+                try {
+                  expiredPointsTotal += await deps.creditService.expireTenantBuckets(tenantId, traceId);
+                } catch (err) {
+                  failedTenants += 1;
+                  deps.logger.error(
+                    { err, traceId, tenantId, actorId: SYSTEM_CREDIT_ACTOR_ID },
+                    '过期积分桶核销扫表租户处理失败',
+                  );
+                }
+              }
+              if (freshTenantIds.length < batchSize) break;
+            }
           }
 
-          return { skipped: false, scannedTenants: tenantIds.length, expiredPointsTotal, failedTenants };
+          return { skipped: false, scannedTenants, expiredPointsTotal, failedTenants };
         } finally {
           await handle.release().catch((err) => {
             deps.logger.warn({ err, traceId }, '过期积分桶核销任务释放系统锁异常');

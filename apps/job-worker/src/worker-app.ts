@@ -397,6 +397,7 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
     entitlementSync,
     logger,
     creditService,
+    lock,
     get refundService() {
       return refundServiceRef;
     },

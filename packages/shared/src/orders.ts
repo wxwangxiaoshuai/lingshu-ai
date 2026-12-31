@@ -108,6 +108,8 @@ export interface RefundOrderDto {
   readonly status: RefundOrderStatus;
   readonly reason: string;
   readonly failReason: string | null;
+  readonly refundPlanId?: string | null;
+  readonly dispatchState?: 'READY' | 'SENT';
   readonly operatorUserId: UserId;
   readonly refundedAt: string | null;
   readonly createdAt: string;

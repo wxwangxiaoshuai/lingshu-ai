@@ -184,6 +184,9 @@ export function createOrderService(deps: OrderServiceDeps) {
         });
 
         if (preCheck.idempotentHit) {
+          if (preCheck.existingTx.status === 'FAILED' || preCheck.existingTx.status === 'CLOSED') {
+            throw AppError.conflict('该支付尝试已失败或关闭，请更换幂等键重新发起支付', 'BILLING_IDEMPOTENCY_CONFLICT');
+          }
           return {
             order: preCheck.order,
             transaction: preCheck.existingTx,
@@ -259,20 +262,21 @@ export function createOrderService(deps: OrderServiceDeps) {
           }
           return { order, transaction: updatedTx, payParams: prepayRes.payParams };
         } catch (err) {
-          // P2-2：仅在尚未回填 payParamsSnapshot 时置 FAILED 释放 PENDING 槽位供客户端安全重试
+          // P2-2 + 899 B-13：仅在尚未回填 payParamsSnapshot 时置 FAILED 释放 PENDING 槽位；清理异常不掩盖原始支付错误
           const errMsg = err instanceof Error ? err.message : '渠道预下单失败';
-          await lease.checkpoint('remote');
-          await deps.orderStore.runInTenantTx(ctx.tenantId, async (tx) => {
-            await lease.checkpoint('remote');
-            const latest = await deps.orderStore.findTransactionById(tx, ctx.tenantId, createdTx.id);
-            if (latest && latest.status === 'PENDING' && latest.payParamsSnapshot === null) {
-              await lease.checkpoint('remote');
-              await deps.orderStore.updateTransaction(tx, ctx.tenantId, createdTx.id, {
-                status: 'FAILED',
-                failReason: errMsg,
-              });
-            }
-          });
+          try {
+            await deps.orderStore.runInTenantTx(ctx.tenantId, async (tx) => {
+              const latest = await deps.orderStore.findTransactionById(tx, ctx.tenantId, createdTx.id);
+              if (latest && latest.status === 'PENDING' && latest.payParamsSnapshot === null) {
+                await deps.orderStore.updateTransaction(tx, ctx.tenantId, createdTx.id, {
+                  status: 'FAILED',
+                  failReason: errMsg,
+                });
+              }
+            });
+          } catch (cleanupErr) {
+            deps.logger.warn({ cleanupErr, traceId: ctx.traceId, txId: createdTx.id }, '预下单失败后清理 PENDING 交易状态失败');
+          }
           throw err;
         }
       },
@@ -339,19 +343,18 @@ export function createOrderService(deps: OrderServiceDeps) {
                 actorUserId: ctx.userId,
                 closeReason: 'EXCLUSIVE_SUPERSEDED',
               });
-              if (closeRes.compensatedPaid) return;
+              if (closeRes.compensatedPaid) {
+                throw AppError.conflict('原待支付订单已完成付款，已自动为您补单，请勿重复下单', 'ORDER_ALREADY_PAID');
+              }
               await lease.checkpoint('remote');
               await deps.orderStore.runInTenantTx(ctx.tenantId, async (tx) => {
-                await lease.checkpoint('remote');
                 const locked = await deps.orderStore.findOrderForUpdate(tx, ctx.tenantId, oldOrder.id);
                 if (!locked || locked.paymentStatus !== 'UNPAID') return;
-                await lease.checkpoint('remote');
                 await deps.orderStore.updateOrder(tx, ctx.tenantId, oldOrder.id, {
                   paymentStatus: 'CLOSED',
                   closedAt: new Date(),
                   closeReason: 'EXCLUSIVE_SUPERSEDED',
                 });
-                await lease.checkpoint('remote');
                 await deps.orderStore.appendAudit(tx, {
                   tenantId: ctx.tenantId,
                   actorUserId: ctx.userId,
@@ -362,6 +365,7 @@ export function createOrderService(deps: OrderServiceDeps) {
                   clientIp: ctx.clientIp ?? null,
                   afterSnapshot: { closeReason: 'EXCLUSIVE_SUPERSEDED' },
                 });
+                await lease.checkpoint('remote');
               });
             },
           );
@@ -493,15 +497,17 @@ export function createOrderService(deps: OrderServiceDeps) {
       return zeroResult;
     }
 
-    // 5. P1-2 若携带 initialChannelCode：有活跃 PENDING 直接复用快照，否则按 attemptSeq+1 补拉首笔支付
+    // 5. P1-2 + 899 B-13 若携带 initialChannelCode：在单笔订单锁下幂等复用活跃 PENDING 或首笔 init:${order.id}:1，消除并发重放误关二维码
     if (input.initialChannelCode && order.paymentStatus === 'UNPAID') {
       const existingCheck = await deps.orderStore.runInTenantTx(ctx.tenantId, async (tx) => {
         const pending = await deps.orderStore.findPendingTransactionByOrderId(tx, ctx.tenantId, order.id);
         if (pending && pending.payParamsSnapshot) {
-          return { pending, attemptCount: 0 };
+          return { pending, nextSeq: 1 };
         }
         const attemptCount = await deps.orderStore.countTransactionsByOrderId(tx, ctx.tenantId, order.id);
-        return { pending: null, attemptCount };
+        // 若存在尚未回填 payParamsSnapshot 的在途 PENDING，沿用首笔幂等键交由 initiatePayment 串行复用
+        const nextSeq = pending ? Math.max(1, attemptCount) : attemptCount + 1;
+        return { pending: null, nextSeq };
       });
       if (existingCheck.pending) {
         return {
@@ -513,7 +519,7 @@ export function createOrderService(deps: OrderServiceDeps) {
       return initiatePayment(ctx, {
         orderId: order.id,
         channelCode: input.initialChannelCode,
-        idempotencyKey: `init:${order.id}:${existingCheck.attemptCount + 1}`,
+        idempotencyKey: `init:${order.id}:${existingCheck.nextSeq}`,
         channelParams: input.channelParams,
       });
     }
@@ -552,6 +558,7 @@ export function createOrderService(deps: OrderServiceDeps) {
       result,
       traceId,
       actorUserId: SYSTEM_PAYMENT_ACTOR_ID,
+      verifyChannelCode: (code) => deps.channelRegistry.getByCode(code).channelFamily === adapter.channelFamily,
     });
   }
 
@@ -580,7 +587,6 @@ export function createOrderService(deps: OrderServiceDeps) {
     ctx: TenantContext,
     orderId: OrderId,
   ): Promise<{ order: OrderEntity; synced: boolean; throttled: boolean }> {
-    const allowed = await deps.syncThrottle.tryAcquire(ctx.tenantId, orderId, deps.syncThrottleMs);
     const snapshot = await deps.orderStore.runInTenantTx(ctx.tenantId, async (tx) => {
       const order = await deps.orderStore.findOrderById(tx, ctx.tenantId, orderId);
       if (!order) {
@@ -593,11 +599,13 @@ export function createOrderService(deps: OrderServiceDeps) {
       return { order, pendingTx };
     });
 
-    if (!allowed) {
-      return { order: snapshot.order, synced: false, throttled: true };
-    }
     if (snapshot.order.paymentStatus !== 'UNPAID' || !snapshot.pendingTx) {
       return { order: snapshot.order, synced: false, throttled: false };
+    }
+
+    const allowed = await deps.syncThrottle.tryAcquire(ctx.tenantId, orderId, deps.syncThrottleMs);
+    if (!allowed) {
+      return { order: snapshot.order, synced: false, throttled: true };
     }
 
     // 铁律：主动查单 HTTP I/O 严格在 PG 事务外执行
@@ -709,7 +717,7 @@ export function createOrderService(deps: OrderServiceDeps) {
         const order = await deps.orderStore.runInTenantTx(tenantId, (tx) =>
           deps.orderStore.findOrderById(tx, tenantId, orderId),
         );
-        if (!order || order.paymentStatus !== 'UNPAID') return 'skipped';
+        if (!order || order.paymentStatus !== 'UNPAID' || Date.now() < order.expiresAt.getTime()) return 'skipped';
 
         await lease.checkpoint('remote');
         const closeOld = await closeActiveTxIfExistsLocked({ lease,
@@ -721,18 +729,14 @@ export function createOrderService(deps: OrderServiceDeps) {
         });
         if (closeOld.compensatedPaid) return 'compensated_paid';
 
-        await lease.checkpoint('remote');
         await deps.orderStore.runInTenantTx(tenantId, async (tx) => {
-          await lease.checkpoint('remote');
           const locked = await deps.orderStore.findOrderForUpdate(tx, tenantId, orderId);
-          if (!locked || locked.paymentStatus !== 'UNPAID') return;
-          await lease.checkpoint('remote');
+          if (!locked || locked.paymentStatus !== 'UNPAID' || Date.now() < locked.expiresAt.getTime()) return;
           await deps.orderStore.updateOrder(tx, tenantId, orderId, {
             paymentStatus: 'CLOSED',
             closedAt: new Date(),
             closeReason: 'TIMEOUT_SWEEP',
           });
-          await lease.checkpoint('remote');
           await deps.orderStore.appendAudit(tx, {
             tenantId,
             actorUserId: SYSTEM_PAYMENT_ACTOR_ID,
@@ -742,6 +746,7 @@ export function createOrderService(deps: OrderServiceDeps) {
             traceId,
             afterSnapshot: { closeReason: 'TIMEOUT_SWEEP' },
           });
+          await lease.checkpoint('remote');
         });
         return 'closed';
       },
@@ -922,7 +927,27 @@ export function createOrderService(deps: OrderServiceDeps) {
         traceId: adminCtx.traceId,
       },
       async (lease) => {
-        // 1. 事务外先关闭已有活跃 PENDING 流水（若微信侧已付则自动补单并返 409 拒绝改价）
+        // 0. 899 B-13：先校验订单状态、有效期、原价上限及单行限制，全部合法后再作废渠道 PENDING 单
+        const preOrder = await deps.orderStore.runInTenantTx(tenantId, (tx) =>
+          deps.orderStore.findOrderById(tx, tenantId, orderId),
+        );
+        if (!preOrder) {
+          throw AppError.of({ code: 'ORDER_NOT_FOUND', httpStatus: 404, message: '订单不存在' });
+        }
+        if (preOrder.paymentStatus !== 'UNPAID') {
+          throw AppError.conflict('仅待支付订单支持调整应付金额', 'ORDER_INVALID_STATE');
+        }
+        if (Date.now() > preOrder.expiresAt.getTime()) {
+          throw AppError.of({ code: 'ORDER_EXPIRED', httpStatus: 409, message: '订单已超过支付有效期，无法改价' });
+        }
+        if (newPayable > preOrder.originalAmountMicros) {
+          throw AppError.validation({ payableAmountMicros: ['调整后应付金额不能高于订单原价'] });
+        }
+        if (preOrder.itemsSnapshot.length > 1) {
+          throw AppError.validation({ payableAmountMicros: ['暂不支持对多明细行订单直接整体改价'] });
+        }
+
+        // 1. 事务外关闭已有活跃 PENDING 流水（若微信侧已付则自动补单并返 409 拒绝改价）
         await lease.checkpoint('remote');
         const closeRes = await closeActiveTxIfExistsLocked({ lease,
           tenantId,
@@ -935,10 +960,8 @@ export function createOrderService(deps: OrderServiceDeps) {
           throw AppError.conflict('该订单在支付渠道侧已完成付款，已自动补单，无法改价', 'ORDER_ALREADY_PAID');
         }
 
-        // 2. 事务内行锁校验并更新金额、快照与有效期
-        await lease.checkpoint('remote');
+        // 2. 事务内行锁二次校验并更新金额、快照与有效期
         const updatedOrder = await deps.orderStore.runInTenantTx(tenantId, async (tx) => {
-          await lease.checkpoint('remote');
           const locked = await deps.orderStore.findOrderForUpdate(tx, tenantId, orderId);
           if (!locked) {
             throw AppError.of({ code: 'ORDER_NOT_FOUND', httpStatus: 404, message: '订单不存在' });

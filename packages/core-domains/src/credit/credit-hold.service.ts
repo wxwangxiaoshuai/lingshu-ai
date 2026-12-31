@@ -196,16 +196,27 @@ export function createCreditHoldService(deps: CreditServiceDeps, helpers: Credit
             incrementVersion: true,
           });
           const netAfter = signedNetBefore - input.estimatedPoints;
+          // 899 B-12 / D6：同步 Redis 使用全量 activeBuckets 净额（与 commit/consume/reconcile 口径一致），退款暂停拦截由 PG 权威判定
+          const fullNetAfter = computeSignedNetAvailable({
+            activeBuckets,
+            heldPoints: updatedAcc.heldPoints,
+            overdraftPoints: updatedAcc.overdraftPoints,
+            now,
+          });
           return {
             hold,
             replayed: false,
             netAfter,
-            syncPayload: { signedNet: netAfter, version: updatedAcc.version },
+            syncPayload: { signedNet: fullNetAfter, version: updatedAcc.version },
           };
         });
 
         if (txOut.replayed) {
-          await deps.gate.adjustDeltaIfVersion(ctx.tenantId, input.estimatedPoints, gateVersion, helpers.ttlSeconds);
+          await deps.gate
+            .adjustDeltaIfVersion(ctx.tenantId, input.estimatedPoints, gateVersion, helpers.ttlSeconds)
+            .catch((redisErr) => {
+              deps.logger.warn({ redisErr, traceId: ctx.traceId, tenantId: ctx.tenantId }, '幂等重放回补 Redis 额度失败，待对账自愈');
+            });
         } else {
           await helpers.syncRedisSafe(ctx.tenantId, txOut.syncPayload, 'holdCredits', ctx.traceId);
         }
@@ -292,15 +303,17 @@ export function createCreditHoldService(deps: CreditServiceDeps, helpers: Credit
           return getPendingFee(hold, now).decision;
         }
         if (hold.status !== 'HELD') {
-          // P1-9：平台承担释放后的迟到回执只追加核对记录，不改计费状态
-          const prior = (snapshot as { readonly lateEvidence?: readonly unknown[] }).lateEvidence ?? [];
-          await deps.store.updatePendingFee(tx, ctx.tenantId, hold.id, {
-            ...snapshot,
-            lateEvidence: [...prior, {
-              receiptId: input.receiptId, actualPoints: input.actualPoints,
-              costCnyMicros: input.costCnyMicros, receivedAtMs: now.getTime(),
-            }],
-          }, hold.expiresAt);
+          // P1-9 + 899 B-11：平台承担释放后的迟到回执经专用方法追加核对记录（不受 status='HELD' 限制）
+          const prior = snapshot.lateEvidence ?? [];
+          await deps.store.appendLatePendingFeeEvidence(tx, ctx.tenantId, hold.id, [
+            ...prior,
+            {
+              receiptId: input.receiptId,
+              actualPoints: input.actualPoints,
+              costCnyMicros: input.costCnyMicros,
+              receivedAtMs: now.getTime(),
+            },
+          ]);
           return 'read_ledger';
         }
         const evidence = {

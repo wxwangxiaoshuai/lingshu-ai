@@ -1,4 +1,5 @@
 import { assertValidSubscriptionTransition } from '@lingshu/billing';
+import { subscriptionSegmentRepository } from '@lingshu/db';
 import type { DistributedLockPort } from '@lingshu/redis';
 import {
   IdFactory,
@@ -110,6 +111,9 @@ export function createSubscriptionLifecycleJobs(deps: SubscriptionLifecycleJobsD
               billingCycle: targetCycle,
               planSnapshot: cleanPlanSnapshot,
               status: 'ACTIVE',
+              currentPeriodStart: sub.pendingEffectiveAt ?? now,
+              skuCode: null,
+              skuVersion: null,
               pendingPlanCode: null,
               pendingEffectiveAt: null,
               pendingBillingCycle: null,
@@ -182,6 +186,18 @@ export function createSubscriptionLifecycleJobs(deps: SubscriptionLifecycleJobsD
           await deps.subStore.runInTenantTx(tenantId, async (tx) => {
             const sub = await deps.subStore.ensureAndLockSubscription(tx, tenantId, now);
             await handle.checkpoint('remote');
+            // 899 B-06 / BUG-8：先将已自然到期的 ACTIVE 段推进至 COMPLETED；存在 PAUSED 退款段时跳过生命周期冻结流转
+            const allSegs = await subscriptionSegmentRepository.listSegmentsByTenant(tx, tenantId);
+            for (const seg of allSegs) {
+              if (seg.state === 'ACTIVE' && seg.endAt.getTime() <= now.getTime()) {
+                await subscriptionSegmentRepository.updateSegmentSchedule(tx, tenantId, seg.id, seg.revision, {
+                  state: 'COMPLETED',
+                });
+              }
+            }
+            if (allSegs.some((seg) => seg.state === 'PAUSED')) {
+              return;
+            }
             let changed = false;
 
             if (sub.status === 'TRIAL' && sub.currentPeriodEnd.getTime() <= now.getTime()) {

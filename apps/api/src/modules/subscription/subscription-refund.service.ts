@@ -166,8 +166,12 @@ export function createSubscriptionRefundService(deps: SubscriptionRefundServiceD
       now,
     });
 
-    // 952 R1/R4/BR-02/03/06：标准退订若具备购买定价快照，使用精确分数与季度封顶算法覆盖可退上限
-    if (input.refundMode === 'STANDARD_REVOKE' && basePreview.allowed) {
+    // 952 R1/R4/BR-02/03/06 + 899 B-07/D3：标准退订若仍有未退明细与实付余量且具备定价快照，直接进入精确分数与季度封顶算法，不再被 984 creditCap=0 阻断
+    if (
+      input.refundMode === 'STANDARD_REVOKE' &&
+      basePreview.effectiveLineItemIds.length > 0 &&
+      order.payableAmountMicros > order.refundedAmountMicros
+    ) {
       const effectiveLines = snapshot.lineItems.filter((l) =>
         basePreview.effectiveLineItemIds.includes(l.lineItemId),
       );
@@ -177,20 +181,27 @@ export function createSubscriptionRefundService(deps: SubscriptionRefundServiceD
       const paymentRemainingMicros = paidMicros > returnedMicros ? paidMicros - returnedMicros : 0n;
       const buckets = await deps.creditQueryPort.listSourceBuckets(targetTenantCtx, SUBSCRIPTION_BIZ_DOMAIN, order.id, tx);
 
-      // P1-2 / AC-10：同周期升档仅按补差金额与增量配额的未用价值退款，不走全周期价
+      // P1-2 / AC-10 + 899 B-07：同周期升档按补差金额与剩余服务期估值；仅在增量桶未过期且处于首账单月时计入当月增量消耗，绝不用单月增量桶归零整年补差
       if (
         order.bizType === 'PLAN_UPGRADE' &&
         snapshot.upgradeContext?.upgradeMode === 'SAME_CYCLE' &&
         period
       ) {
         const delta = buckets.find((b) => b.sourceType === 'PLAN_UPGRADE_DELTA');
-        if (delta && delta.totalPoints > 0) {
-          const raw = unusedServiceValue(paidMicros, period.start, period.end, now, {
-            base: BigInt(delta.totalPoints),
-            netUsed: BigInt(Math.max(0, delta.totalPoints - delta.remainingPoints)),
-          });
-          return finalizeStandard(basePreview, order, raw, paidMicros, returnedMicros, paymentRemainingMicros);
-        }
+        const deltaActive = delta && delta.totalPoints > 0 && (!delta.expiresAt || now.getTime() < delta.expiresAt.getTime());
+        const raw = unusedServiceValue(
+          paidMicros,
+          period.start,
+          period.end,
+          now,
+          deltaActive
+            ? {
+                base: BigInt(delta.totalPoints),
+                netUsed: BigInt(Math.max(0, delta.totalPoints - delta.remainingPoints)),
+              }
+            : { base: 1n, netUsed: 0n },
+        );
+        return finalizeStandard(basePreview, order, raw, paidMicros, returnedMicros, paymentRemainingMicros);
       }
 
       if (

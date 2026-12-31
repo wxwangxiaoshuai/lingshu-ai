@@ -9,6 +9,7 @@ import {
 } from '@lingshu/shared';
 import { creditFingerprint, type CreditHelpers, type CreditServiceDeps } from './credit-helpers.js';
 import { applyCreditInflowInTx } from './credit-inflow.service.js';
+import { bucketsSpendableDuringRefundPause } from './credit-spend-guard.js';
 import type { AdjustCreditsInput, AdjustCreditsResult, CreditAccountEntity } from './domain/credit.types.js';
 
 /** FR-09 / BR-08：管理端防穿仓人工调账与风控冻结/解冻 */
@@ -16,14 +17,26 @@ export function createCreditAdminService(deps: CreditServiceDeps, helpers: Credi
   return {
     async adjustCredits(adminCtx: TenantContext, input: AdjustCreditsInput): Promise<AdjustCreditsResult> {
       assertPermission(adminCtx, 'admin.billing.adjust', '仅平台管理员可执行人工积分调账');
-      if (!Number.isInteger(input.deltaPoints) || input.deltaPoints === 0) {
-        throw AppError.validation({ deltaPoints: ['调账积分点数必须为非零整数'] });
+      if (!Number.isSafeInteger(input.deltaPoints) || input.deltaPoints === 0) {
+        throw AppError.validation({ deltaPoints: ['调账积分点数必须为非零安全整数'] });
+      }
+      const unitValueMicros = input.unitValueMicros ?? 0;
+      if (!Number.isSafeInteger(unitValueMicros) || unitValueMicros < 0) {
+        throw AppError.validation({ unitValueMicros: ['单点价值必须为非负安全整数微元'] });
+      }
+      if (BigInt(Math.abs(input.deltaPoints)) * BigInt(unitValueMicros) > BigInt(Number.MAX_SAFE_INTEGER)) {
+        throw AppError.validation({ deltaPoints: ['调账点数与单点价值乘积超出安全整数范围'] });
       }
 
       const reqFp = creditFingerprint({
         tenantId: input.tenantId,
         deltaPoints: input.deltaPoints,
         reason: input.reason,
+        bucketCategory: input.bucketCategory ?? 'CUSTOM',
+        priority: input.priority ?? 2,
+        expiresAt: input.expiresAt ? input.expiresAt.toISOString() : null,
+        refundable: input.refundable ?? false,
+        unitValueMicros,
       });
 
       const txOut = await deps.store.withTenantTx(input.tenantId, async (tx) => {
@@ -106,8 +119,10 @@ export function createCreditAdminService(deps: CreditServiceDeps, helpers: Credi
         const now = new Date();
         const { account: locked } = await helpers.lazyExpireBuckets(tx, input.tenantId, now);
         const activeBuckets = await deps.store.listActiveBuckets(tx, input.tenantId);
+        // 899 MEDIUM-2：负向调账同样排除退款暂停中的订单桶，防止破坏退款回收一致性
+        const spendableBuckets = await bucketsSpendableDuringRefundPause(tx, input.tenantId, activeBuckets);
         const signedNetBefore = computeSignedNetAvailable({
-          activeBuckets,
+          activeBuckets: spendableBuckets,
           heldPoints: locked.heldPoints,
           overdraftPoints: locked.overdraftPoints,
           now,
@@ -117,12 +132,12 @@ export function createCreditAdminService(deps: CreditServiceDeps, helpers: Credi
           throw AppError.of({
             code: 'CREDIT_INSUFFICIENT_BALANCE_FOR_ADJUST',
             httpStatus: 409,
-            message: '扣除在途冻结后的净可用积分不足，拒绝负向调账',
+            message: '扣除在途冻结与退款暂停桶后的净可用积分不足，拒绝负向调账',
           });
         }
 
         const plan = planBucketDeductions({
-          buckets: activeBuckets,
+          buckets: spendableBuckets,
           requiredPoints: deductAbs,
           now,
           mode: 'STRICT',
@@ -183,6 +198,12 @@ export function createCreditAdminService(deps: CreditServiceDeps, helpers: Credi
             reason: input.reason,
           },
         });
+        const fullSignedNetBefore = computeSignedNetAvailable({
+          activeBuckets,
+          heldPoints: locked.heldPoints,
+          overdraftPoints: locked.overdraftPoints,
+          now,
+        });
         return {
           result: {
             ledgerId,
@@ -191,7 +212,8 @@ export function createCreditAdminService(deps: CreditServiceDeps, helpers: Credi
             overdraftAfterPoints: locked.overdraftPoints,
             replayed: false,
           } satisfies AdjustCreditsResult,
-          syncPayload: { signedNet: signedNetBefore - deductAbs, version: updatedAcc.version },
+          // 899 P1-1 / D6：回写 Redis 统一使用全量 activeBuckets 净额减去 deductAbs，与 holdCredits 口径一致
+          syncPayload: { signedNet: fullSignedNetBefore - deductAbs, version: updatedAcc.version },
         };
       });
 

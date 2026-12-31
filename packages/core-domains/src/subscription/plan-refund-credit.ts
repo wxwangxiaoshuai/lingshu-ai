@@ -34,8 +34,9 @@ async function cancelPostCutoffSchedules(
   segment: ScopeAnchor,
   cutoffAt: Date,
 ) {
-  const schedules = await deps.subStore.listCreditSchedules(
-    tx, tenantId, segment.subscriptionId as SubscriptionId, 36,
+  // 899 B-08：使用无截断的 listPendingCreditSchedules，避免累计历史排期超 36 条的老客户漏取消待发计划
+  const schedules = await deps.subStore.listPendingCreditSchedules(
+    tx, tenantId, segment.subscriptionId as SubscriptionId,
   );
   const cancelIds = schedules
     .filter((item) => item.status === 'PENDING' && item.sourceOrderId === segment.orderId

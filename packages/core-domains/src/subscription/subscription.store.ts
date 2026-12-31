@@ -201,8 +201,9 @@ export function createPgSubscriptionStore(db: LingShuDb) {
       tenantId: TenantId,
       subscriptionId: SubscriptionId,
       grantPoints: number,
+      sourceOrderId?: string | null,
     ): Promise<void> {
-      return subscriptionRepository.updatePendingMonthlyGrantPoints(tx, tenantId, subscriptionId, grantPoints);
+      return subscriptionRepository.updatePendingMonthlyGrantPoints(tx, tenantId, subscriptionId, grantPoints, sourceOrderId);
     },
 
     cancelPendingSchedulesBySubscription(
@@ -210,12 +211,14 @@ export function createPgSubscriptionStore(db: LingShuDb) {
       tenantId: TenantId,
       subscriptionId: SubscriptionId,
       cancelledByOrderId: string,
+      sourceOrderId?: string | null,
     ): Promise<void> {
       return subscriptionRepository.cancelPendingSchedulesBySubscription(
         tx,
         tenantId,
         subscriptionId,
         cancelledByOrderId,
+        sourceOrderId,
       );
     },
 

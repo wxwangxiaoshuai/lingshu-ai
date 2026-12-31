@@ -180,23 +180,41 @@ export function createMeteringService(deps: MeteringServiceDeps) {
 
       const rateCardVersion = lockedMeta?.rateCardVersion ?? rule.version;
       const receipt = input.recoveryReceipt;
-      if (receipt && hold.meta.pendingFee !== undefined && hold.status === 'HELD') {
+      // 899 B-11：放行非 HELD 态迟到回执透传至 recordPendingFeeEvidence 落库审计
+      if (receipt && hold.meta.pendingFee !== undefined) {
         await deps.creditService.recordPendingFeeEvidence(ctx, {
           holdId: hold.id, ...receipt, actualPoints: calc.points, costCnyMicros: calc.costCnyMicros,
         });
       }
 
       // BR-14：全零实际用量自动转调 995 releaseHold，不写入 0 分无效扣款流水；
-      // P1-1：若 Hold 已处于 COMMITTED 终态，严禁伪装成 RELEASED_ZERO_USAGE 掩盖已扣款冲突
+      // P1-1 + 899 B-10：若已绑定 modelDispatch 但尚未写入 0 点凭据，先补写 0 点凭据再释放，并强校验释放结果不为 HELD
       if (calc.points === 0) {
         if (hold.status === 'COMMITTED') {
           throw AppError.conflict('预冻结单已结算扣款，不能以零用量重放释放', 'BILLING_IDEMPOTENCY_CONFLICT');
         }
+        const dispatched = hold.meta.modelDispatch as { readonly actionId?: unknown } | undefined;
+        if (hold.status === 'HELD' && !receipt && dispatched && typeof dispatched.actionId === 'string' && hold.meterKey !== 'asset.understand') {
+          if (hold.meta.pendingFee === undefined) {
+            await deps.creditService.markFeeUnknown(ctx, { holdId: hold.id, kind: 'model', actionId: dispatched.actionId });
+          }
+          await deps.creditService.recordPendingFeeEvidence(ctx, {
+            holdId: hold.id,
+            actionId: dispatched.actionId,
+            receiptId: `zero-usage:${hold.id}`,
+            actualPoints: 0,
+            costCnyMicros: calc.costCnyMicros,
+          });
+        }
         const rel = await deps.creditService.releaseHold(ctx, { holdId: input.holdId, reason: 'ZERO_USAGE' });
-        if(hold.meterKey==='asset.understand'&&(rel.status!=='RELEASED'||(hold.status==='RELEASED'&&hold.releaseReason!=='ZERO_USAGE')))
+        if (hold.meterKey === 'asset.understand' && (rel.status !== 'RELEASED' || (hold.status === 'RELEASED' && hold.releaseReason !== 'ZERO_USAGE'))) {
           throw AppError.conflict('素材零用量释放尚未确认');
+        }
         if (rel.status === 'COMMITTED') {
           throw AppError.conflict('预冻结单已结算扣款，不能以零用量重放释放', 'BILLING_IDEMPOTENCY_CONFLICT');
+        }
+        if (rel.status === 'HELD') {
+          throw AppError.conflict('预冻结单仍处于待核冻结态，未能完成零用量释放', 'BILLING_IDEMPOTENCY_CONFLICT');
         }
         return {
           settledMode: 'RELEASED_ZERO_USAGE',
@@ -296,11 +314,28 @@ export function createMeteringService(deps: MeteringServiceDeps) {
         if (hold.status === 'COMMITTED') {
           throw AppError.conflict('预冻结单已结算扣款，不能以零用量重放释放', 'BILLING_IDEMPOTENCY_CONFLICT');
         }
+        const dispatched = hold.meta.modelDispatch as { readonly actionId?: unknown } | undefined;
+        if (hold.status === 'HELD' && !receiptId && dispatched && typeof dispatched.actionId === 'string' && hold.meterKey !== 'asset.understand') {
+          if (hold.meta.pendingFee === undefined) {
+            await deps.creditService.markFeeUnknown(ctx, { holdId: hold.id, kind: 'model', actionId: dispatched.actionId });
+          }
+          await deps.creditService.recordPendingFeeEvidence(ctx, {
+            holdId: hold.id,
+            actionId: dispatched.actionId,
+            receiptId: `zero-usage:${hold.id}`,
+            actualPoints: 0,
+            costCnyMicros: input.costCnyMicros,
+          });
+        }
         const rel = await deps.creditService.releaseHold(ctx, { holdId: input.holdId, reason: 'ZERO_USAGE' });
-        if(hold.meterKey==='asset.understand'&&(rel.status!=='RELEASED'||(hold.status==='RELEASED'&&hold.releaseReason!=='ZERO_USAGE')))
+        if (hold.meterKey === 'asset.understand' && (rel.status !== 'RELEASED' || (hold.status === 'RELEASED' && hold.releaseReason !== 'ZERO_USAGE'))) {
           throw AppError.conflict('素材零用量释放尚未确认');
+        }
         if (rel.status === 'COMMITTED') {
           throw AppError.conflict('预冻结单已结算扣款，不能以零用量重放释放', 'BILLING_IDEMPOTENCY_CONFLICT');
+        }
+        if (rel.status === 'HELD') {
+          throw AppError.conflict('预冻结单仍处于待核冻结态，未能完成零用量释放', 'BILLING_IDEMPOTENCY_CONFLICT');
         }
         return {
           settledMode: 'RELEASED_ZERO_USAGE',
@@ -391,7 +426,7 @@ export function createMeteringService(deps: MeteringServiceDeps) {
       if (calc.points === 0) {
         return {
           consumedPoints: 0,
-          costCnyMicros: 0,
+          costCnyMicros: calc.costCnyMicros,
           revenueCnyMicros: 0,
           rateCardVersion: rule.version,
           isOffPeak: calc.isOffPeak,

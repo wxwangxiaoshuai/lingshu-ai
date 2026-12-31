@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import type { DistributedLockPort } from '@lingshu/redis';
 import {
   evaluateScheduledRefundReplay,
   rescheduleSubscriptionSegments,
@@ -50,6 +51,8 @@ export interface RefundPlanServiceDeps {
   readonly refundService?: RefundService;
   /** 渠道失败时补发被暂停拦住的到期积分；未注入时只恢复期限 */
   readonly creditService?: CreditService;
+  /** 899 P1-6：后台周期回放任务分布式锁，防多实例并发重扫 */
+  readonly lock?: DistributedLockPort;
 }
 
 export type RefundPlanService = ReturnType<typeof createRefundPlanService>;
@@ -153,66 +156,45 @@ export function createRefundPlanService(deps: RefundPlanServiceDeps) {
           payload: { prevStartAt: origin.startAt.toISOString(), prevEndAt: origin.endAt.toISOString(), nextStartAt: item.startAt.toISOString(), nextEndAt: item.endAt.toISOString() },
         });
       }
-      if (item.state !== 'REVOKED') {
+      if (item.state !== 'REVOKED' && item.state !== 'COMPLETED') {
         if (!firstEffective) firstEffective = origin;
         if (!latestEnd || item.endAt.getTime() > latestEnd.getTime()) latestEnd = item.endAt;
       }
     }
 
-    // 重投影主订阅周期边界（有保留段则按新终点对齐，无保留段则进入 FROZEN_READONLY）
+    // 重投影主订阅周期边界与权益快照（899 B-06：同步清理失效 planSnapshot/pending*，避免退高留低保留高配权益或触发已撤降级）
     const sub = await deps.subStore.ensureAndLockSubscription(tx, tenantId, input.now);
     if (firstEffective && latestEnd) {
+      const planChanged = firstEffective.planCode !== sub.planCode || firstEffective.billingCycle !== sub.billingCycle;
       await deps.subStore.updateSubscription(tx, tenantId, {
         planCode: firstEffective.planCode,
         billingCycle: firstEffective.billingCycle,
         currentPeriodEnd: latestEnd,
-        status: sub.status === 'FROZEN_READONLY' ? 'ACTIVE' : sub.status,
+        status: sub.status === 'FROZEN_READONLY' ? 'ACTIVE' : (sub.status === 'PENDING_DOWNGRADE' && sub.pendingOrderId && revokeSet.size > 0 ? 'ACTIVE' : sub.status),
+        ...(planChanged ? { planSnapshot: {}, skuCode: null, skuVersion: null } : {}),
+        ...(sub.pendingOrderId && allSegments.some((s) => s.orderId === sub.pendingOrderId && revokeSet.has(s.id))
+          ? {
+              pendingPlanCode: null,
+              pendingEffectiveAt: null,
+              pendingBillingCycle: null,
+              pendingPlanSnapshot: null,
+              pendingOrderId: null,
+            }
+          : {}),
       });
     } else {
       await deps.subStore.updateSubscription(tx, tenantId, {
         status: 'FROZEN_READONLY',
         frozenAt: input.now,
+        pendingPlanCode: null,
+        pendingEffectiveAt: null,
+        pendingBillingCycle: null,
+        pendingPlanSnapshot: null,
+        pendingOrderId: null,
       });
     }
     await deps.entitlementSync.syncInTx(tx, tenantId, input.now);
     return { rescheduledSegmentIds, activePeriodEnd: latestEnd };
-  }
-
-  /**
-   * P1-1：立即退订受理成功时，条件取消与被撤销服务段相交的未受理预约（SCHEDULED），并清理段上的预约标记。
-   * 已受理（ACCEPTED）的计划不在此取消，由其自身退款链路结案。
-   */
-  async function cancelOverlappingScheduledPlansInTx(
-    tx: TenantTx,
-    tenantId: TenantId,
-    input: { readonly segmentIds: readonly string[]; readonly sourceKey: string; readonly now: Date },
-  ): Promise<number> {
-    const segments = await segRepo.listSegmentsByIds(tx, tenantId, input.segmentIds);
-    const planIds = new Set(segments.map((s) => s.activeRefundPlanId).filter((id): id is string => Boolean(id)));
-    let cancelled = 0;
-    for (const planId of planIds) {
-      const plan = await segRepo.findRefundPlanById(tx, tenantId, planId);
-      if (!plan || plan.status !== 'SCHEDULED') continue;
-      await segRepo.updateRefundPlanStatus(tx, tenantId, plan.id, plan.revision, { status: 'CANCELLED' });
-      const scope = await segRepo.listSegmentsByIds(tx, tenantId, plan.scopeSegmentIds);
-      for (const seg of scope) {
-        if (seg.activeRefundPlanId !== plan.id) continue;
-        const updated = await segRepo.updateSegmentSchedule(tx, tenantId, seg.id, seg.revision, { activeRefundPlanId: null });
-        if (updated) {
-          await segRepo.appendSegmentEvent(tx, tenantId, {
-            segmentId: seg.id,
-            eventType: 'REFUND_CANCELLED',
-            prevRevision: seg.revision,
-            nextRevision: updated.revision,
-            sourceKey: `${input.sourceKey}:cancel:${plan.id}`,
-            effectiveAt: input.now,
-            payload: { planId: plan.id, reason: '立即退订覆盖预约' },
-          });
-        }
-      }
-      cancelled += 1;
-    }
-    return cancelled;
   }
 
   /** 创建或版本替换预约退款计划（mode = SCHEDULED） */
@@ -221,13 +203,21 @@ export function createRefundPlanService(deps: RefundPlanServiceDeps) {
     input: CreateScheduledRefundPlanInput,
   ): Promise<RefundPlanDto> {
     return deps.subStore.runInTenantTx(input.tenantId, async (tx) => {
+      // 899 B-04 / D2：最前置按 idempotencyKey 查重，杜绝网络重试自毁刚创建的预约计划
+      const existingByKey = await segRepo.findRefundPlanByIdempotencyKey(tx, input.tenantId, input.idempotencyKey);
+      if (existingByKey) {
+        return toPlanDto(existingByKey);
+      }
+
       const now = await segRepo.clock(tx);
       const segments = await segRepo.listSegmentsByIds(tx, input.tenantId, input.targetSegmentIds);
       if (segments.length !== input.targetSegmentIds.length) {
         throw AppError.validation({ targetSegmentIds: ['存在不属于当前租户或不存在的服务段'] });
       }
       for (const seg of segments) {
-        if (seg.state === 'REVOKED') throw AppError.conflict('已撤销的服务段不可预约退款');
+        if (seg.state === 'REVOKED' || seg.state === 'PAUSED' || seg.state === 'COMPLETED') {
+          throw AppError.conflict('已撤销、已完结或退款处理中的服务段不可预约退款');
+        }
         if (seg.orderId !== input.orderId) {
           throw AppError.validation({ targetSegmentIds: ['预约退款的服务段必须全部属于所选订单'] });
         }
@@ -258,14 +248,16 @@ export function createRefundPlanService(deps: RefundPlanServiceDeps) {
         throw AppError.validation({ floorMicros: ['预约底线须精确到分且不得超过预测可退金额'] });
       }
 
-      // 若目标段已有未受理旧预约，版本替换先取消旧约
+      // 若目标段已有未受理旧预约，版本替换先取消旧约并清理其全部 scopeSegmentIds（含非重叠段）；若已有 ACCEPTED 计划则拒绝
       const priorPlanIds = new Set(segments.map((s) => s.activeRefundPlanId).filter((id): id is string => Boolean(id)));
       for (const oldPlanId of priorPlanIds) {
         const oldPlan = await segRepo.findRefundPlanById(tx, input.tenantId, oldPlanId);
-        if (oldPlan && oldPlan.status === 'SCHEDULED') {
-          await segRepo.updateRefundPlanStatus(tx, input.tenantId, oldPlan.id, oldPlan.revision, { status: 'CANCELLED' });
+        if (oldPlan && oldPlan.status === 'ACCEPTED') {
+          throw AppError.conflict('目标服务段存在已受理的退款计划，不可创建新预约');
         }
       }
+      await cancelIntersectingScheduledPlans(tx, input.tenantId, segments, `replace:${input.idempotencyKey}`, now);
+      const refreshedSegments = await segRepo.listSegmentsByIds(tx, input.tenantId, input.targetSegmentIds);
 
       const snapshotEventSeq = await segRepo.getLatestEventSeq(tx, input.tenantId);
       const factsHash = createHash('sha256')
@@ -289,7 +281,7 @@ export function createRefundPlanService(deps: RefundPlanServiceDeps) {
         idempotencyKey: input.idempotencyKey,
       });
 
-      for (const seg of segments) {
+      for (const seg of refreshedSegments) {
         const updated = await segRepo.updateSegmentSchedule(tx, input.tenantId, seg.id, seg.revision, {
           activeRefundPlanId: plan.id,
         });
@@ -490,7 +482,8 @@ export function createRefundPlanService(deps: RefundPlanServiceDeps) {
     const plan = await segRepo.findRefundPlanById(tx, tenantId, input.planId);
     if (!plan || plan.status !== 'ACCEPTED') return { completed: false };
     const refunds = await segRepo.listRefundOrdersByPlanId(tx, tenantId, plan.id);
-    const done = payableAllocations(plan).every((item) => paymentHasStatus(refunds, item.paymentId, 'SUCCEEDED'));
+    const needed = payableAllocations(plan);
+    const done = needed.length > 0 && needed.every((item) => paymentHasStatus(refunds, item.paymentId, 'SUCCEEDED'));
     if (!done) return { completed: false };
     const creditService = deps.creditService;
     if (!creditService) throw AppError.conflict('预约退款结案缺少积分服务');
@@ -516,10 +509,13 @@ export function createRefundPlanService(deps: RefundPlanServiceDeps) {
    * 已有成功支付时只转人工拆分，禁止整段自动恢复或全额回收。
    */
   async function failPlanRefundInTx(tx: TenantTx, tenantId: TenantId, planId: string): Promise<{ afterCommit: () => Promise<void> }> {
-    const plan = await segRepo.findRefundPlanById(tx, tenantId, planId);
-    if (!plan || plan.status !== 'ACCEPTED') return { afterCommit: async () => undefined };
+    const peeked = await segRepo.findRefundPlanById(tx, tenantId, planId);
+    if (!peeked || peeked.status !== 'ACCEPTED') return { afterCommit: async () => undefined };
     const now = await segRepo.clock(tx);
     const sub = await deps.subStore.ensureAndLockSubscription(tx, tenantId, now);
+    // 899 P0-3：锁后重读 plan，防止并发结案/失败覆盖
+    const plan = await segRepo.findRefundPlanById(tx, tenantId, planId);
+    if (!plan || plan.status !== 'ACCEPTED') return { afterCommit: async () => undefined };
     const refunds = await segRepo.listRefundOrdersByPlanId(tx, tenantId, plan.id);
     if (payableAllocations(plan).some((item) => paymentHasStatus(refunds, item.paymentId, 'SUCCEEDED'))) {
       const marked = await segRepo.updateRefundPlanStatus(tx, tenantId, plan.id, plan.revision, {
@@ -546,7 +542,8 @@ export function createRefundPlanService(deps: RefundPlanServiceDeps) {
     }
     const segments = await segRepo.listSegmentsByIds(tx, tenantId, plan.scopeSegmentIds);
     const grants = await recoverPausedSegmentsInTx(tx, tenantId, segments, `resume:${plan.id}`, now, sub.currentPeriodEnd);
-    await segRepo.updateRefundPlanStatus(tx, tenantId, plan.id, plan.revision, { status: 'MANUAL_REVIEW' });
+    const marked = await segRepo.updateRefundPlanStatus(tx, tenantId, plan.id, plan.revision, { status: 'MANUAL_REVIEW' });
+    if (!marked) throw AppError.conflict('退款计划版本已变更，请重试');
     await recoveryRepository.discover(tx, tenantId, {
       kind: 'REFUND_PLAN_MANUAL_REVIEW',
       objectId: plan.id,
@@ -623,38 +620,62 @@ export function createRefundPlanService(deps: RefundPlanServiceDeps) {
     return dto;
   }
 
-  /** 跨租户扫描并回放所有到期预约退款计划（供 job-worker 周期任务调用） */
+  /** 跨租户扫描并回放所有到期预约退款计划（供 job-worker 周期任务调用，899 P1-6 支持系统级分布式锁防多实例重扫） */
   async function replayDueScheduledRefundPlans(nowOverride?: Date, limit = 100) {
-    const now = nowOverride ?? (await withPlatformAdminTransaction(deps.db, (tx) => segRepo.clock(tx)));
-    const duePlans = await withPlatformAdminTransaction(deps.db, (tx) =>
-      segRepo.listDueScheduledRefundPlansPlatform(tx, now, limit),
-    );
-    let accepted = 0;
-    let rejectedBelowFloor = 0;
-    let manualReview = 0;
-    let failed = 0;
+    const traceId = IdFactory.trace();
+    const lockHandle = deps.lock
+      ? await deps.lock.acquire({
+          target: { scope: 'system', resource: 'subscription:job:refund_plan_replay' },
+          ttlMs: 60_000,
+          maxDurationMs: 600_000,
+          autoRenew: true,
+          waitTimeoutMs: 0,
+          traceId,
+        })
+      : null;
+    if (deps.lock && !lockHandle) {
+      return { scanned: 0, accepted: 0, rejectedBelowFloor: 0, manualReview: 0, failed: 0 };
+    }
+    try {
+      const now = nowOverride ?? (await withPlatformAdminTransaction(deps.db, (tx) => segRepo.clock(tx)));
+      const duePlans = await withPlatformAdminTransaction(deps.db, (tx) =>
+        segRepo.listDueScheduledRefundPlansPlatform(tx, now, limit),
+      );
+      let accepted = 0;
+      let rejectedBelowFloor = 0;
+      let manualReview = 0;
+      let failed = 0;
 
-    for (const item of duePlans) {
-      try {
-        const res = await replayScheduledRefundPlan(item.tenantId, item.id, now);
-        if (res.status === 'ACCEPTED') accepted += 1;
-        else if (res.status === 'REJECTED_BELOW_FLOOR') rejectedBelowFloor += 1;
-        else if (res.status === 'MANUAL_REVIEW') manualReview += 1;
-      } catch (err) {
-        failed += 1;
-        deps.logger.warn({ err, planId: item.id, tenantId: item.tenantId }, '预约退款到期回放单条失败，已隔离跳过');
+      for (const item of duePlans) {
+        if (lockHandle) await lockHandle.checkpoint('remote');
+        try {
+          const res = await replayScheduledRefundPlan(item.tenantId, item.id, now);
+          if (res.status === 'ACCEPTED') accepted += 1;
+          else if (res.status === 'REJECTED_BELOW_FLOOR') rejectedBelowFloor += 1;
+          else if (res.status === 'MANUAL_REVIEW') manualReview += 1;
+        } catch (err) {
+          failed += 1;
+          deps.logger.warn({ err, planId: item.id, tenantId: item.tenantId }, '预约退款到期回放单条失败，已隔离跳过');
+        }
+      }
+      // 补派此前受理但退款单未全部创建的计划（崩溃/渠道瞬断恢复）
+      const pending = await withPlatformAdminTransaction(deps.db, (tx) => segRepo.listAcceptedPlansPlatform(tx, limit));
+      for (const item of pending) {
+        if (lockHandle) await lockHandle.checkpoint('remote');
+        try {
+          await dispatchAcceptedPlan(item.tenantId, item.id);
+        } catch (err) {
+          deps.logger.warn({ err, planId: item.id, tenantId: item.tenantId }, '受理计划补派退款单失败');
+        }
+      }
+      return { scanned: duePlans.length, accepted, rejectedBelowFloor, manualReview, failed };
+    } finally {
+      if (lockHandle) {
+        await lockHandle.release().catch((err) => {
+          deps.logger.warn({ err, traceId }, '预约退款回放任务释放系统锁异常');
+        });
       }
     }
-    // 补派此前受理但退款单未全部创建的计划（崩溃/渠道瞬断恢复）
-    const pending = await withPlatformAdminTransaction(deps.db, (tx) => segRepo.listAcceptedPlansPlatform(tx, limit));
-    for (const item of pending) {
-      try {
-        await dispatchAcceptedPlan(item.tenantId, item.id);
-      } catch (err) {
-        deps.logger.warn({ err, planId: item.id, tenantId: item.tenantId }, '受理计划补派退款单失败');
-      }
-    }
-    return { scanned: duePlans.length, accepted, rejectedBelowFloor, manualReview, failed };
   }
 
   async function listLiveSegmentIds(tx: TenantTx, tenantId: TenantId, orderId: string) {
@@ -700,8 +721,13 @@ export function createRefundPlanService(deps: RefundPlanServiceDeps) {
     const resumed = await resumePausedSegments(tx, tenantId, segments, sourceKey, now);
     if (resumed.length === 0) return [];
     const nextEnd = extendedPeriodEnd(currentPeriodEnd, resumed);
-    if (nextEnd) {
-      await deps.subStore.updateSubscription(tx, tenantId, { currentPeriodEnd: nextEnd });
+    const sub = await deps.subStore.findByTenant(tx, tenantId);
+    const shouldRestoreActive = sub && (sub.status === 'GRACE_PERIOD' || sub.status === 'FROZEN_READONLY');
+    if (nextEnd || shouldRestoreActive) {
+      await deps.subStore.updateSubscription(tx, tenantId, {
+        ...(nextEnd ? { currentPeriodEnd: nextEnd } : {}),
+        ...(shouldRestoreActive ? { status: 'ACTIVE', gracePeriodEnd: null, frozenAt: null } : {}),
+      });
       await deps.entitlementSync.syncInTx(tx, tenantId, now);
     }
     // 先顺延已有积分桶与待发计划，再补发，避免补发出的桶被二次顺延

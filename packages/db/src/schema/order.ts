@@ -104,6 +104,7 @@ export const paymentTransactions = pgTable(
       .on(t.providerTransactionId)
       .where(sql`${t.providerTransactionId} IS NOT NULL`),
     index('idx_pay_tx_tenant_order').on(t.tenantId, t.orderId, t.createdAt),
+    index('idx_pay_tx_order_created').on(t.orderId, t.createdAt),
     index('idx_pay_tx_status_duplicate')
       .on(t.status, t.createdAt)
       .where(sql`${t.status} = 'DUPLICATE_PAID'`),
@@ -141,6 +142,7 @@ export const refundOrders = pgTable(
       .on(t.providerRefundId)
       .where(sql`${t.providerRefundId} IS NOT NULL`),
     index('idx_refund_orders_tenant_order').on(t.tenantId, t.orderId, t.createdAt),
+    index('idx_refund_orders_order_created').on(t.orderId, t.createdAt),
     index('idx_refund_orders_tx_id').on(t.paymentTransactionId, t.status),
     index('idx_refund_orders_tenant_plan')
       .on(t.tenantId, t.refundPlanId)

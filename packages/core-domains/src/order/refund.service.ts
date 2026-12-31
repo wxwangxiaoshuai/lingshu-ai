@@ -45,6 +45,8 @@ export interface RefundServiceDeps {
   readonly fulfillmentRegistry: OrderFulfillmentRegistry;
   readonly lock: DistributedLockPort;
   readonly logger: Logger;
+  /** 查退返回渠道 404 NOT_FOUND 时允许收敛为 FAILED 的最短保护窗口（毫秒），默认 60_000 */
+  readonly refundNotFoundGraceMs?: number;
 }
 
 export type RefundService = ReturnType<typeof createRefundService>;
@@ -56,6 +58,8 @@ interface SettleRefundParams {
   readonly result: ChannelRefundResult;
   readonly traceId: TraceId;
   readonly actorUserId: UserId;
+  /** 公开回调传入，校验退款单归属渠道族与回调入口一致，防跨渠道伪造 */
+  readonly expectedChannelFamily?: string;
 }
 
 /**
@@ -79,8 +83,25 @@ export function createRefundService(deps: RefundServiceDeps) {
         throw AppError.notFound('退款单不存在');
       }
 
-      // 幂等短路：已终态或渠道仍为 PENDING 直接返回
-      if (refund.status !== 'PENDING' || params.result.status === 'PENDING') {
+      // 幂等短路：已终态或渠道仍为 PENDING/NOT_FOUND 直接返回
+      if (refund.status !== 'PENDING' || params.result.status === 'PENDING' || params.result.status === 'NOT_FOUND') {
+        return { refund, order };
+      }
+
+      // 跨渠道回调隔离：校验退款单渠道归属与回调入口渠道族一致
+      if (params.expectedChannelFamily) {
+        const refundChannel = deps.channelRegistry.getByCode(refund.channelCode);
+        if (refundChannel.channelFamily !== params.expectedChannelFamily) {
+          throw AppError.of({
+            code: 'PAYMENT_SIGNATURE_INVALID',
+            httpStatus: 400,
+            message: '退款回调渠道与退款单归属渠道不匹配',
+          });
+        }
+      }
+
+      // 锁内二次防线（D1）：若渠道 404 收敛到达时该单已获得 providerRefundId，绝不覆写为 FAILED
+      if (params.result.failReason === 'CHANNEL_REFUND_NOT_FOUND' && refund.providerRefundId !== null) {
         return { refund, order };
       }
 
@@ -114,10 +135,10 @@ export function createRefundService(deps: RefundServiceDeps) {
         failReason: params.result.failReason ?? null,
       }))!;
 
-      // 双付独立退款或退款失败：严禁改变原正常订单的有效 PAID 状态与 refundedAmountMicros
+      // 双付独立退款或退款失败/关闭：严禁改变原正常订单的有效 PAID 状态与 refundedAmountMicros
       if (updatedRefund.status !== 'SUCCEEDED' || refund.isDuplicatePaymentRefund) {
-        // 952 P1-4：常规退款明确失败时触发业务域 onOrderRefundFailed 钩子（解除暂停/等时顺延/补发），SAVEPOINT 隔离异常
-        if (updatedRefund.status === 'FAILED' && !refund.isDuplicatePaymentRefund) {
+        // 952 P1-4 + 899 B-01：常规退款明确失败或关闭（FAILED/CLOSED）时均触发业务域 onOrderRefundFailed 钩子，SAVEPOINT 隔离异常
+        if ((updatedRefund.status === 'FAILED' || updatedRefund.status === 'CLOSED') && !refund.isDuplicatePaymentRefund) {
           const handler = deps.fulfillmentRegistry.getOptional(order.bizDomain, order.bizType);
           if (handler?.onOrderRefundFailed) {
             try {
@@ -296,13 +317,11 @@ export function createRefundService(deps: RefundServiceDeps) {
         // 1. 短事务内完成幂等、渠道规则、可退余额校验与 PENDING 退款单落库
         await lease.checkpoint('remote');
         const prepared = await deps.orderStore.runInTenantTx(tenantId, async (tx) => {
-          await lease.checkpoint('remote');
           const order = await deps.orderStore.findOrderForUpdate(tx, tenantId, input.orderId);
           if (!order) {
             throw AppError.of({ code: 'ORDER_NOT_FOUND', httpStatus: 404, message: '订单不存在' });
           }
 
-          await lease.checkpoint('remote');
           const existing = await deps.orderStore.findRefundByIdempotencyKey(
             tx,
             tenantId,
@@ -330,7 +349,6 @@ export function createRefundService(deps: RefundServiceDeps) {
               message: '订单尚无已支付交易，无法发起退款',
             });
           }
-          await lease.checkpoint('remote');
           const targetTx = await deps.orderStore.findTransactionById(tx, tenantId, targetTxId);
           if (!targetTx || targetTx.orderId !== order.id) {
             throw AppError.notFound('目标支付交易不存在');
@@ -349,7 +367,6 @@ export function createRefundService(deps: RefundServiceDeps) {
           const refundId = IdFactory.refundOrder();
           const isDuplicatePaymentRefund = targetTx.status === 'DUPLICATE_PAID';
           if (isDuplicatePaymentRefund) {
-            await lease.checkpoint('remote');
             const used = await deps.orderStore.sumActiveRefundsByTx(tx, tenantId, targetTx.id);
             if (input.amountMicros > targetTx.amountMicros - used) {
               throw AppError.of({
@@ -374,7 +391,6 @@ export function createRefundService(deps: RefundServiceDeps) {
                 message: '当前订单支付状态不允许发起常规退款',
               });
             }
-            await lease.checkpoint('remote');
             const used = await deps.orderStore.sumActiveRegularRefundsByOrder(tx, tenantId, order.id);
             if (businessQuoteId && used > order.refundedAmountMicros) {
               throw AppError.conflict('已有在途退款，请先查原单');
@@ -393,7 +409,6 @@ export function createRefundService(deps: RefundServiceDeps) {
               throw AppError.conflict('订阅退款校验服务不可用');
             }
             if (handler?.beforeRefundCreate) {
-              await lease.checkpoint('remote');
               await handler.beforeRefundCreate({
                 refundId,
                 businessQuoteId,
@@ -425,7 +440,6 @@ export function createRefundService(deps: RefundServiceDeps) {
             reason: input.reason,
             operatorUserId: adminCtx.userId,
           });
-          await lease.checkpoint('remote');
           await deps.orderStore.appendAudit(tx, {
             tenantId,
             actorUserId: adminCtx.userId,
@@ -533,6 +547,7 @@ export function createRefundService(deps: RefundServiceDeps) {
       result,
       traceId,
       actorUserId: SYSTEM_PAYMENT_ACTOR_ID,
+      expectedChannelFamily: adapter.channelFamily,
     });
   }
 
@@ -588,16 +603,30 @@ export function createRefundService(deps: RefundServiceDeps) {
     if (queryRes.status === 'PENDING') {
       return { refund: snapshot.refund, order: snapshot.order, synced: false };
     }
+    // D1 保护窗口：仅当尚未记录 providerRefundId 且超过保护期（默认 60s）的渠道 404 无单才收敛为 FAILED
+    let effectiveResult = queryRes;
+    if (queryRes.status === 'NOT_FOUND') {
+      const graceMs = deps.refundNotFoundGraceMs ?? 60_000;
+      const ageMs = Date.now() - snapshot.refund.updatedAt.getTime();
+      if (snapshot.refund.providerRefundId !== null || ageMs < graceMs) {
+        return { refund: snapshot.refund, order: snapshot.order, synced: false };
+      }
+      effectiveResult = {
+        ...queryRes,
+        status: 'FAILED',
+        failReason: 'CHANNEL_REFUND_NOT_FOUND',
+      };
+    }
 
     const settled = await settleRefundResult({
       tenantId,
       orderId,
       refundId,
-      result: queryRes,
+      result: effectiveResult,
       traceId: adminCtx.traceId,
       actorUserId: adminCtx.userId,
     });
-    return { refund: settled.refund, order: settled.order, synced: true };
+    return { refund: settled.refund, order: settled.order, synced: settled.refund.status !== 'PENDING' };
   }
 
   return {

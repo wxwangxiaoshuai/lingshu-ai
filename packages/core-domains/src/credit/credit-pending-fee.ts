@@ -14,6 +14,7 @@ export const pendingFeeSchema = z.object({
   actionId: z.string().min(1),
   deadlineMs: z.number().int().positive(),
   evidence: evidenceSchema.optional(),
+  lateEvidence: z.array(evidenceSchema).optional(),
 });
 
 export function getPendingFee(hold: CreditHoldEntity, at: Date) {

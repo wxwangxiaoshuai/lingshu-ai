@@ -412,6 +412,16 @@ export const creditRepository = {
     }).where(and(eq(creditHolds.tenantId, tenantId), eq(creditHolds.id, holdId), eq(creditHolds.status, 'HELD')));
   },
 
+  /** 899 B-11：非 HELD 态追加迟到回执核对记录，不限定 status='HELD'，不改动状态与过期时间 */
+  async appendLatePendingFeeEvidence(
+    tx: TenantTx, tenantId: TenantId, holdId: HoldId, lateEvidence: readonly Record<string, unknown>[],
+  ) {
+    await tx.update(creditHolds).set({
+      meta: sql`jsonb_set(${creditHolds.meta}, '{pendingFee,lateEvidence}', ${JSON.stringify(lateEvidence)}::jsonb, true)`,
+      updatedAt: new Date(),
+    }).where(and(eq(creditHolds.tenantId, tenantId), eq(creditHolds.id, holdId)));
+  },
+
   async pendingFeeClock(tx: TenantTx): Promise<Date> {
     const result = await tx.execute<{ now: string }>(sql`select clock_timestamp() as now`);
     return new Date(result.rows[0]!.now);

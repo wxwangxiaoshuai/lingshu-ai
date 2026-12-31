@@ -94,5 +94,5 @@ export interface RefundOrderEntity {
   readonly updatedAt: Date;
 }
 
-/** 订单事务句柄：PG 模式下承载真实 TenantTx，内存模式下为标记对象 */
-export type OrderTxHandle = AnyDbTx | { readonly __inMemoryTx: true };
+/** 订单事务句柄：统一承载真实 PG 数据库事务（899 T5 移除已淘汰的 __inMemoryTx） */
+export type OrderTxHandle = AnyDbTx;

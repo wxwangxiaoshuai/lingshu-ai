@@ -92,11 +92,6 @@ export const subscriptionSegmentRepository = {
   async upsertSegment(tx: AnyDbTx, tenantId: TenantId, input: CreateSegmentInput): Promise<SubscriptionSegmentRow> {
     const scope = createTenantScope(tx, tenantId);
     const periodSeq = input.periodSeq ?? 1;
-    const [existing] = await scope
-      .selectFrom(subscriptionSegments, eq(subscriptionSegments.orderId, input.orderId), eq(subscriptionSegments.periodSeq, periodSeq))
-      .limit(1);
-    if (existing) return existing;
-
     const [created] = await scope.tx
       .insert(subscriptionSegments)
       .values({
@@ -116,8 +111,13 @@ export const subscriptionSegmentRepository = {
         purchasePrices: input.purchasePrices ?? null,
         monthlyGrantPoints: input.monthlyGrantPoints,
       })
+      .onConflictDoNothing()
       .returning();
-    return created!;
+    if (created) return created;
+    const [existing] = await scope
+      .selectFrom(subscriptionSegments, eq(subscriptionSegments.orderId, input.orderId), eq(subscriptionSegments.periodSeq, periodSeq))
+      .limit(1);
+    return existing!;
   },
 
   /** 退款受理暂停中的订单。扣费与发分用它挡住受影响权益，不影响其它订单 */
@@ -233,11 +233,6 @@ export const subscriptionSegmentRepository = {
 
   async upsertSegmentSource(tx: AnyDbTx, tenantId: TenantId, input: CreateSegmentSourceInput): Promise<SegmentSourceRow> {
     const scope = createTenantScope(tx, tenantId);
-    const [existing] = await scope
-      .selectFrom(segmentSources, eq(segmentSources.segmentId, input.segmentId), eq(segmentSources.sourcePath, input.sourcePath))
-      .limit(1);
-    if (existing) return existing;
-
     const [created] = await scope.tx
       .insert(segmentSources)
       .values({
@@ -251,8 +246,13 @@ export const subscriptionSegmentRepository = {
         cashCapMicros: input.cashCapMicros,
         creditBatchRef: input.creditBatchRef ?? null,
       })
+      .onConflictDoNothing()
       .returning();
-    return created!;
+    if (created) return created;
+    const [existing] = await scope
+      .selectFrom(segmentSources, eq(segmentSources.segmentId, input.segmentId), eq(segmentSources.sourcePath, input.sourcePath))
+      .limit(1);
+    return existing!;
   },
 
   async listSourcesBySegmentIds(tx: AnyDbTx, tenantId: TenantId, segmentIds: readonly string[]): Promise<SegmentSourceRow[]> {
@@ -264,6 +264,8 @@ export const subscriptionSegmentRepository = {
 
   async appendSegmentEvent(tx: AnyDbTx, tenantId: TenantId, input: AppendSegmentEventInput): Promise<SegmentEventRow> {
     const scope = createTenantScope(tx, tenantId);
+    // 952 P1-5 + 899 BUG-7：先获租户级事务咨询锁，再在锁内查重并分配 event_seq，杜绝并发 23505
+    await scope.tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`sege:${tenantId}`}))`);
     const [existing] = await scope
       .selectFrom(
         segmentEvents,
@@ -274,8 +276,6 @@ export const subscriptionSegmentRepository = {
       .limit(1);
     if (existing) return existing;
 
-    // 952 P1-5：通过租户级事务咨询锁串行化 event_seq 分配，杜绝并发 MAX+1 竞态
-    await scope.tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`sege:${tenantId}`}))`);
     const [seqRow] = await scope.tx
       .select({ maxSeq: max(segmentEvents.eventSeq) })
       .from(segmentEvents)
@@ -313,11 +313,19 @@ export const subscriptionSegmentRepository = {
     return Number(row?.maxSeq ?? 0);
   },
 
+  async findRefundPlanByIdempotencyKey(
+    tx: TenantTx,
+    tenantId: TenantId,
+    idempotencyKey: string,
+  ): Promise<RefundPlanRow | null> {
+    const [row] = await createTenantScope(tx, tenantId)
+      .selectFrom(refundPlans, eq(refundPlans.idempotencyKey, idempotencyKey))
+      .limit(1);
+    return row ?? null;
+  },
+
   async createRefundPlan(tx: TenantTx, tenantId: TenantId, input: CreateRefundPlanInput): Promise<RefundPlanRow> {
     const scope = createTenantScope(tx, tenantId);
-    const [existing] = await scope.selectFrom(refundPlans, eq(refundPlans.idempotencyKey, input.idempotencyKey)).limit(1);
-    if (existing) return existing;
-
     const [created] = await scope.tx
       .insert(refundPlans)
       .values({
@@ -340,8 +348,11 @@ export const subscriptionSegmentRepository = {
         reason: input.reason,
         idempotencyKey: input.idempotencyKey,
       })
+      .onConflictDoNothing()
       .returning();
-    return created!;
+    if (created) return created;
+    const [existing] = await scope.selectFrom(refundPlans, eq(refundPlans.idempotencyKey, input.idempotencyKey)).limit(1);
+    return existing!;
   },
 
   async findRefundPlanById(tx: AnyDbTx, tenantId: TenantId, planId: string): Promise<RefundPlanRow | null> {

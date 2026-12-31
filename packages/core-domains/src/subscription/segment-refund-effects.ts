@@ -79,7 +79,9 @@ export async function cancelIntersectingScheduledPlans(
     if (!plan || plan.status !== 'SCHEDULED') continue;
     const updated = await segRepo.updateRefundPlanStatus(tx, tenantId, plan.id, plan.revision, { status: 'CANCELLED' });
     if (!updated) throw AppError.conflict('预约计划并发变更，请重试');
-    for (const seg of segments) {
+    // 899 B-04：按完整 scopeSegmentIds 清理全部段（含非重叠段）的 activeRefundPlanId，防止悬挂指针
+    const scopeSegments = await segRepo.listSegmentsByIds(tx, tenantId, plan.scopeSegmentIds);
+    for (const seg of scopeSegments) {
       if (seg.activeRefundPlanId !== plan.id) continue;
       await writeState(tx, tenantId, seg, { activeRefundPlanId: null }, 'REFUND_CANCELLED', `${sourceKey}:${plan.id}`, now);
     }

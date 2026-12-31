@@ -40,6 +40,22 @@ export function createCreditReconcileService(deps: CreditServiceDeps, helpers: C
           now,
         });
 
+        // 899 D6：检出纯 Redis 漂移且无桶核销时递增账户版本，确保严格版本守卫（newVer > curVer）下对账纠偏必能写回
+        let finalVersion = account.version;
+        const hasPureRedisDrift =
+          expiredCount === 0 &&
+          redisSnapBefore !== null &&
+          redisSnapBefore.available !== pgSignedNetAvailable;
+        if (hasPureRedisDrift) {
+          const bumped = await deps.store.updateAccountSnapshot(tx, tenantId, {
+            totalRemainingPoints: account.totalRemainingPoints,
+            heldPoints: account.heldPoints,
+            overdraftPoints: account.overdraftPoints,
+            incrementVersion: true,
+          });
+          finalVersion = bumped.version;
+        }
+
         if (opts.writeAudit && actorCtx) {
           await deps.store.appendAuditLog(tx, {
             tenantId,
@@ -60,7 +76,7 @@ export function createCreditReconcileService(deps: CreditServiceDeps, helpers: C
         }
 
         return {
-          accountVersion: account.version,
+          accountVersion: finalVersion,
           expiredBucketsCleaned: expiredCount,
           invariantsOk: inv.ok,
           anomalies: inv.anomalies,
@@ -69,7 +85,11 @@ export function createCreditReconcileService(deps: CreditServiceDeps, helpers: C
       });
 
       const redisBefore = redisSnapBefore?.available ?? null;
-      const redisDrift = redisBefore !== null && redisBefore !== pgRes.pgSignedNetAvailable;
+      // 仅在无正常桶核销的情况下判定为异常 Redis 漂移，避免正常到期核销触发 HIGH 级假告警（899 MEDIUM-3）
+      const redisDrift =
+        pgRes.expiredBucketsCleaned === 0 &&
+        redisBefore !== null &&
+        redisBefore !== pgRes.pgSignedNetAvailable;
 
       // 核销已提交时，保留版本保护的提交后同步；纯缓存纠偏仍需持锁。
       if (pgRes.expiredBucketsCleaned === 0) await opts.checkpoint?.();

@@ -529,7 +529,9 @@ describe('995 独立积分中心 PG17 + Redis 7 真机全链路业务验收 (TC-
       expect(bucketSweep.expiredPointsTotal).toBe(88);
 
       const snapBeforeDrift = await creditGate.getSnapshot(tenantId);
-      await creditGate.syncAvailable(tenantId, 999_999, snapBeforeDrift!.version, 3600);
+      // 899 D6：同版本 syncAvailable 已被 Lua 守卫拒绝，通过版本内增量漂移模拟真实 Redis 偏移并验证对账自愈
+      expect(await creditGate.syncAvailable(tenantId, 999_999, snapBeforeDrift!.version, 3600)).toBe(false);
+      await creditGate.adjustDeltaIfVersion(tenantId, 999_000, snapBeforeDrift!.version, 3600);
       const recon = await jobs.reconciliationJob.runOnce({ tenantId });
       expect(recon.driftCount).toBe(1);
       expect(recon.anomalyCount).toBe(0);

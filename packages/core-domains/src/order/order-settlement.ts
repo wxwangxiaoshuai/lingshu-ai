@@ -22,6 +22,8 @@ export interface SettlePaidParams {
   readonly result: ChannelPaymentResult;
   readonly traceId: TraceId;
   readonly actorUserId: UserId;
+  /** 公开回调传入，校验交易渠道归属与回调入口一致 */
+  readonly verifyChannelCode?: (channelCode: import('@lingshu/shared').PaymentChannelCode) => boolean;
 }
 
 export interface OrderSettlementDeps {
@@ -58,8 +60,15 @@ export function createOrderSettlement(deps: OrderSettlementDeps) {
       }
       await params.lease.checkpoint('remote');
       const payTx = await deps.orderStore.findTransactionById(tx, params.tenantId, params.txId);
-      if (!payTx) {
+      if (!payTx || payTx.orderId !== order.id) {
         throw AppError.notFound('支付交易记录不存在');
+      }
+      if (params.verifyChannelCode && !params.verifyChannelCode(payTx.channelCode)) {
+        throw AppError.of({
+          code: 'PAYMENT_SIGNATURE_INVALID',
+          httpStatus: 400,
+          message: '支付回调渠道与交易归属渠道不匹配',
+        });
       }
 
       // 1. 幂等短路：仅对 SUCCEEDED / DUPLICATE_PAID 短路（滞后回调落到 FAILED 交易仍安全入账）
@@ -88,10 +97,11 @@ export function createOrderSettlement(deps: OrderSettlementDeps) {
       }
 
       // 3. 极端双付检测：订单已由另一笔交易确认收款，绝不重复调用履约处理器
+      const normalizedProviderTxId = params.result.providerTransactionId || null;
       if (order.paymentStatus !== 'UNPAID' && order.paymentStatus !== 'CLOSED') {
         await deps.orderStore.updateTransaction(tx, params.tenantId, payTx.id, {
           status: 'DUPLICATE_PAID',
-          providerTransactionId: params.result.providerTransactionId,
+          providerTransactionId: normalizedProviderTxId,
           paidAt: params.result.paidAt,
         });
         await deps.orderStore.appendAudit(tx, {
@@ -119,16 +129,20 @@ export function createOrderSettlement(deps: OrderSettlementDeps) {
       // 4. 先置本交易 SUCCEEDED 保全已收款事实
       await deps.orderStore.updateTransaction(tx, params.tenantId, payTx.id, {
         status: 'SUCCEEDED',
-        providerTransactionId: params.result.providerTransactionId,
+        providerTransactionId: normalizedProviderTxId,
         paidAt: params.result.paidAt,
       });
 
-      // 5. P0-2 统一判定口径：已关单或真实超时后付款（paidAt > expiresAt）转入 CONFLICT，不误杀合法延迟回调
+      // 5. P0-2 + 899 B-07 统一判定口径：已关单、超时后付款或交易实付金额与当前订单应付不一致（如改价前滞后支付）转入 CONFLICT
+      const isAmountDrifted = payTx.amountMicros !== order.payableAmountMicros;
       const isExpiredOrClosed =
         order.paymentStatus === 'CLOSED' || params.result.paidAt.getTime() > order.expiresAt.getTime();
-      if (isExpiredOrClosed) {
-        const reason =
-          order.paymentStatus === 'CLOSED' ? '订单已关闭后收到延迟支付' : '订单超时后收到延迟支付';
+      if (isExpiredOrClosed || isAmountDrifted) {
+        const reason = isAmountDrifted
+          ? '交易实付金额与订单当前应付金额不一致（改价前滞后支付），需人工核对'
+          : order.paymentStatus === 'CLOSED'
+            ? '订单已关闭后收到延迟支付'
+            : '订单超时后收到延迟支付';
         const conflictOrder = (await deps.orderStore.updateOrder(tx, params.tenantId, order.id, {
           paymentStatus: 'PAID',
           paidTxId: payTx.id,

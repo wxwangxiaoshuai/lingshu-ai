@@ -137,4 +137,18 @@ describe('packages/billing subscription-pricing (v2)', () => {
     expect(recover.newPeriodStart.toISOString()).toBe('2026-12-05T00:00:00.000Z');
     expect(recover.newPeriodEnd.toISOString()).toBe('2027-03-05T00:00:00.000Z');
   });
+
+  it('899 B-14 / D4: addCalendarMonths 统一按北京时间（UTC+8）递推，月末夜间下单与 serviceMonthBoundary 零偏差', async () => {
+    const { serviceMonthBoundary } = await import('./refund-value.js');
+    // 2026-03-30T17:00:00Z = 北京时间 2026-03-31 01:00:00；+1 月应为北京时间 2026-04-30 01:00:00 = 2026-04-29T17:00:00Z
+    const mar31Bj = new Date('2026-03-30T17:00:00.000Z');
+    const next1 = addCalendarMonths(mar31Bj, 1);
+    expect(next1.toISOString()).toBe('2026-04-29T17:00:00.000Z');
+    expect(next1.getTime()).toBe(serviceMonthBoundary(mar31Bj, 1).getTime());
+
+    // 2026-01-30T20:00:00Z = 北京时间 2026-01-31 04:00:00；+1 月应为北京时间 2026-02-28 04:00:00 = 2026-02-27T20:00:00Z
+    const jan31Bj = new Date('2026-01-30T20:00:00.000Z');
+    expect(addCalendarMonths(jan31Bj, 1).toISOString()).toBe('2026-02-27T20:00:00.000Z');
+    expect(addCalendarMonths(jan31Bj, 1).getTime()).toBe(serviceMonthBoundary(jan31Bj, 1).getTime());
+  });
 });

@@ -91,20 +91,44 @@ export function createMonthlyGrantJob(deps: SubscriptionLifecycleJobsDeps) {
     }
 
     try {
-      const dueItems = scopeIds ? [] : await deps.subStore.listDueCreditScheduleTenantsPlatform(now, 200);
-      const tenantIds = scopeIds ?? [...new Set(dueItems.map((i) => i.tenantId))];
       const counts = { grantedCount: 0, skippedCount: 0 };
       let failedCount = 0;
-      for (const tenantId of tenantIds) {
-        await handle.checkpoint('remote');
-        try {
-          await grantTenantSchedules(deps, tenantId, now, traceId, handle, counts);
-        } catch (err) {
-          failedCount += 1;
-          deps.logger.warn({ err, traceId, tenantId }, '按月发分守护任务处理单租户失败，已隔离跳过');
+      let scannedTenants = 0;
+      if (scopeIds) {
+        scannedTenants = scopeIds.length;
+        for (const tenantId of scopeIds) {
+          await handle.checkpoint('remote');
+          try {
+            await grantTenantSchedules(deps, tenantId, now, traceId, handle, counts);
+          } catch (err) {
+            failedCount += 1;
+            deps.logger.warn({ err, traceId, tenantId }, '按月发分守护任务处理单租户失败，已隔离跳过');
+          }
+        }
+      } else {
+        // 899 P1-3：有界多页排空并跳过本轮已处理/已暂停租户，防止队头毒丸或暂停单阻塞全平台月赠发分
+        const pageSize = 200;
+        const MAX_PAGES = 20;
+        const attemptedTenants = new Set<TenantId>();
+        for (let page = 0; page < MAX_PAGES; page += 1) {
+          const dueItems = await deps.subStore.listDueCreditScheduleTenantsPlatform(now, pageSize + attemptedTenants.size * 2);
+          const freshTenants = [...new Set(dueItems.map((i) => i.tenantId))].filter((id) => !attemptedTenants.has(id));
+          if (freshTenants.length === 0) break;
+          for (const tenantId of freshTenants) {
+            attemptedTenants.add(tenantId);
+            scannedTenants += 1;
+            await handle.checkpoint('remote');
+            try {
+              await grantTenantSchedules(deps, tenantId, now, traceId, handle, counts);
+            } catch (err) {
+              failedCount += 1;
+              deps.logger.warn({ err, traceId, tenantId }, '按月发分守护任务处理单租户失败，已隔离跳过');
+            }
+          }
+          if (dueItems.length < pageSize) break;
         }
       }
-      return { skipped: false, scannedTenants: tenantIds.length, ...counts, failedCount };
+      return { skipped: false, scannedTenants, ...counts, failedCount };
     } finally {
       await handle.release();
     }

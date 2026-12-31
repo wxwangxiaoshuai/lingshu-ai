@@ -2,7 +2,6 @@ import { MICROS_PER_FEN } from '@lingshu/shared';
 import { addCalendarMonths } from './subscription-pricing.js';
 
 const fen = BigInt(MICROS_PER_FEN);
-const offset = 8 * 3600_000;
 
 export interface RefundFraction {
   readonly numerator: bigint;
@@ -32,11 +31,10 @@ function limit(a: RefundFraction, cap: bigint) {
   return a.numerator > cap * a.denominator ? fraction(cap) : a;
 }
 
-// 每次从初始北京时间锚点推算，避免二月钳位导致三月份继续落在 28/29 日。
+// 每次从初始北京时间锚点推算，直接复用 addCalendarMonths（已统一 UTC+8，避免双重偏移，899 D4）。
 export function serviceMonthBoundary(anchor: Date, index: number): Date {
   if (!Number.isSafeInteger(index) || index < 0) throw new RangeError('服务月序号无效');
-  const shifted = new Date(anchor.getTime() + offset);
-  return new Date(addCalendarMonths(shifted, index).getTime() - offset);
+  return addCalendarMonths(anchor, index);
 }
 
 interface Usage {

@@ -249,8 +249,17 @@ export function createCreditQueryPort(store: CreditStorePort): CreditQueryPort {
           .filter((b) => b.status === 'ACTIVE' && b.remainingPoints > 0 && (b.expiresAt === null || b.expiresAt.getTime() > now.getTime()))
           .reduce((s, b) => s + b.remainingPoints, 0);
         const grantedPoints = bucketTotal + repaidOverdraftPoints;
-        // 已过期未用积分不是消耗。消耗只计各桶 total - remaining，避免第 2 月首日把上月过期余额当成 100% 使用。
-        const consumedPoints = buckets.reduce((s, b) => s + Math.max(0, b.totalPoints - b.remainingPoints), 0);
+        // 899 B-12：已过期未用积分与已回收桶不是真实消耗；通过 EXPIRE 流水反查已过期核销点数并排除 REVOKED 桶
+        const expiredBucketIds = buckets.filter((b) => b.status === 'EXPIRED').map((b) => b.id);
+        const expiredLedgerPointsMap =
+          expiredBucketIds.length > 0
+            ? await store.findExpiredBucketLedgerPoints(tx, ctx.tenantId, expiredBucketIds)
+            : new Map<BucketId, number>();
+        const consumedPoints = buckets.reduce((s, b) => {
+          if (b.status === 'REVOKED') return s;
+          const expiredUnspent = b.status === 'EXPIRED' ? (expiredLedgerPointsMap.get(b.id) ?? 0) : 0;
+          return s + Math.max(0, b.totalPoints - b.remainingPoints - expiredUnspent);
+        }, 0);
         return {
           sourceDomain,
           sourceRefId,

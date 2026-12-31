@@ -33,6 +33,7 @@ export function registerPublicPaymentRoutes(
       } catch (err) {
         const status = err instanceof AppError ? err.httpStatus : 500;
         const message = err instanceof AppError ? err.message : '支付回调处理失败';
+        req.log.error({ err, channel, traceId: req.traceId, status }, '支付异步回调处理失败');
         return reply.status(status).send({ code: 'FAIL', message });
       }
     });
@@ -46,6 +47,7 @@ export function registerPublicPaymentRoutes(
       } catch (err) {
         const status = err instanceof AppError ? err.httpStatus : 500;
         const message = err instanceof AppError ? err.message : '退款回调处理失败';
+        req.log.error({ err, channel, traceId: req.traceId, status }, '退款异步回调处理失败');
         return reply.status(status).send({ code: 'FAIL', message });
       }
     });

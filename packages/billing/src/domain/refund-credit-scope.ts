@@ -7,7 +7,7 @@ export interface RefundScopeBucket {
   readonly meta: Record<string, unknown>;
 }
 
-const BONUS_SOURCE_TYPES = new Set(['PLAN_YEARLY_BONUS', 'PLAN_UPGRADE_YEARLY_BONUS']);
+const BONUS_SOURCE_TYPES = new Set(['PLAN_YEARLY_BONUS', 'PLAN_UPGRADE_YEARLY_BONUS', 'PLAN_UPGRADE_DELTA']);
 
 /** 该期月赠的服务月起点不早于计价截止，才属于应取消或回收的发放 */
 export function isServiceMonthAfterCutoff(anchorAt: Date, periodIndex: number, cutoffAt: Date): boolean {
@@ -54,10 +54,19 @@ export function selectRefundRevokeBucketIds(
       revokeIds.add(bucket.id);
     }
   }
-  for (const bucket of buckets) {
-    if (bucket.sourceType !== 'PLAN_MONTHLY_CARRYOVER' && bucket.meta.isCarryover !== true) continue;
-    const sourceId = bucket.meta.sourceBucketId;
-    if (typeof sourceId === 'string' && revokeIds.has(sourceId)) revokeIds.add(bucket.id);
+  // 不动点闭包收敛：支持任意多跳与乱序返回桶列表的结转链（899 B-05/高危-3）
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const bucket of buckets) {
+      if (revokeIds.has(bucket.id)) continue;
+      if (bucket.sourceType !== 'PLAN_MONTHLY_CARRYOVER' && bucket.meta.isCarryover !== true) continue;
+      const sourceId = bucket.meta.sourceBucketId;
+      if (typeof sourceId === 'string' && revokeIds.has(sourceId)) {
+        revokeIds.add(bucket.id);
+        changed = true;
+      }
+    }
   }
   return [...revokeIds];
 }

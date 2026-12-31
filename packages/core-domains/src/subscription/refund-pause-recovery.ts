@@ -29,6 +29,8 @@ export async function reissueSkippedGrantsOnce(
   now: Date,
 ): Promise<Array<() => Promise<void>>> {
   if (!deps.creditService || orderIds.size === 0) return [];
+  const sub = await deps.subStore.findByTenant(tx, tenantId);
+  if (!sub || (sub.status !== 'ACTIVE' && sub.status !== 'PENDING_DOWNGRADE')) return [];
   const due = await deps.subStore.listDueSchedulesForTenant(tx, tenantId, now);
   const ctx: TenantContext = {
     traceId: IdFactory.trace(),

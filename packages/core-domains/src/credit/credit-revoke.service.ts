@@ -1,5 +1,5 @@
 import { computeSignedNetAvailable, planSourceRevoke } from '@lingshu/billing';
-import { AppError, IdFactory, type BucketId, type TenantContext } from '@lingshu/shared';
+import { AppError, IdFactory, type BucketId, type LedgerId, type TenantContext } from '@lingshu/shared';
 import { creditFingerprint, type CreditHelpers, type CreditServiceDeps } from './credit-helpers.js';
 import type { CreditTxHandle, RevokeBySourceInput, RevokeBySourceResult } from './domain/credit.types.js';
 
@@ -47,11 +47,23 @@ export function createCreditRevokeService(deps: CreditServiceDeps, helpers: Cred
         });
 
         const allowed = input.onlyBucketIds ? new Set(input.onlyBucketIds) : null;
+        // 899 Bug 5：onlyBucketIds 传入空数组表示本次不回收；局部子集回收不重复计入整单 repaidOverdraftPoints
+        if (allowed && allowed.size === 0) {
+          return {
+            ledgerId: '' as LedgerId,
+            revokedPoints: 0,
+            unrecoverablePoints: 0,
+            revokedBucketIds: [] as BucketId[],
+            partialRevokedBucketIds: [] as BucketId[],
+            replayed: false,
+            syncPayload: null as { signedNet: number; version: number } | null,
+          };
+        }
         const scopedBuckets = allowed ? batchBuckets.filter((bucket) => allowed.has(bucket.id)) : batchBuckets;
         const plan = planSourceRevoke({
           mode: input.mode,
           batchBuckets: scopedBuckets,
-          repaidOverdraftPoints,
+          repaidOverdraftPoints: allowed ? 0 : repaidOverdraftPoints,
           signedNetAvailable: signedNetBefore,
           now,
         });

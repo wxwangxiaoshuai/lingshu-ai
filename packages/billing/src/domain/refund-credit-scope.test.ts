@@ -29,4 +29,15 @@ describe('预约退款成功的积分回收范围', () => {
     expect(shouldCancelPendingGrant('MONTHLY_GRANT', 4, anchor, cutoff)).toBe(true);
     expect(shouldCancelPendingGrant('YEARLY_BONUS', 0, anchor, cutoff)).toBe(true);
   });
+
+  it('899 B-05: 乱序多跳结转链应闭包收敛，并纳入 PLAN_UPGRADE_DELTA 升级增量桶', () => {
+    const ids = selectRefundRevokeBucketIds([
+      // 刻意将第 2 跳 c2 放在第 1 跳 c1 之前
+      { id: 'c2', sourceType: 'PLAN_MONTHLY_CARRYOVER', meta: { isCarryover: true, sourceBucketId: 'c1' } },
+      { id: 'c1', sourceType: 'PLAN_MONTHLY_CARRYOVER', meta: { isCarryover: true, sourceBucketId: 'm4' } },
+      { id: 'm4', sourceType: 'PLAN_MONTHLY_GRANT', meta: { periodIndex: 4 } },
+      { id: 'upgDelta', sourceType: 'PLAN_UPGRADE_DELTA', meta: {} },
+    ], anchor, cutoff);
+    expect(ids.sort()).toEqual(['c1', 'c2', 'm4', 'upgDelta']);
+  });
 });
