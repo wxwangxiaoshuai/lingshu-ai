@@ -201,11 +201,12 @@ export interface GeoCreditPrecheckPort {
   assertSufficientPoints(tenantIdOrCtx: TenantId | TenantContext, requiredPoints: number): Promise<void>;
 }
 
-/** 云端快检真实扣费端口（用于 CLOUD_LIGHT 付费探测 5 点/词计量扣费） */
+/** 云端快检真实扣费端口（用于 CLOUD_LIGHT 付费探测计量扣费；支持动态读取 pricing_meters） */
 export interface GeoCreditDeductPort {
+  estimateCloudProbePoints?(ctx: TenantContext, keywordCount: number): Promise<number>;
   chargeCloudProbePoints(
     ctx: TenantContext,
-    input: { readonly points: number; readonly idempotencyKey: string; readonly keywordCount: number },
+    input: { readonly points?: number; readonly idempotencyKey: string; readonly keywordCount: number },
   ): Promise<void>;
 }
 

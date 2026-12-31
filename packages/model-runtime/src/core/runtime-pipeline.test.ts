@@ -256,7 +256,7 @@ describe('packages/model-runtime 6 层可靠性治理管线', () => {
         .mockResolvedValueOnce({
           text: '备模型回复成功',
           toolCalls: [],
-          usage: { inputUncachedTokens: 100, inputCachedTokens: 0, cacheWriteTokens: 0, outputTokens: 50, reasoningTokens: 0 },
+          usage: { inputUncachedTokens: 100, inputCachedTokens: 0, outputTokens: 50, reasoningTokens: 0 },
         }),
       streamText: vi.fn(),
     };
@@ -288,7 +288,7 @@ describe('packages/model-runtime 6 层可靠性治理管线', () => {
       generateText: vi.fn(async () => ({
         text: 'pro 兜底回复',
         toolCalls: [],
-        usage: { inputUncachedTokens: 20, inputCachedTokens: 0, cacheWriteTokens: 0, outputTokens: 10, reasoningTokens: 0 },
+        usage: { inputUncachedTokens: 20, inputCachedTokens: 0, outputTokens: 10, reasoningTokens: 0 },
       })),
       streamText: vi.fn(),
     };
@@ -330,12 +330,12 @@ describe('packages/model-runtime 6 层可靠性治理管线', () => {
         .mockResolvedValueOnce({
           text: '完全不是 JSON 的内容',
           toolCalls: [],
-          usage: { inputUncachedTokens: 100, inputCachedTokens: 0, cacheWriteTokens: 0, outputTokens: 40, reasoningTokens: 0 },
+          usage: { inputUncachedTokens: 100, inputCachedTokens: 0, outputTokens: 40, reasoningTokens: 0 },
         })
         .mockResolvedValueOnce({
           text: '{"rewritten": "还是缺 count"}',
           toolCalls: [],
-          usage: { inputUncachedTokens: 120, inputCachedTokens: 0, cacheWriteTokens: 0, outputTokens: 30, reasoningTokens: 0 },
+          usage: { inputUncachedTokens: 120, inputCachedTokens: 0, outputTokens: 30, reasoningTokens: 0 },
         }),
       streamText: vi.fn(),
     };
@@ -400,7 +400,7 @@ describe('packages/model-runtime 6 层可靠性治理管线', () => {
           return {
             text: 'B',
             toolCalls: [],
-            usage: { inputUncachedTokens: 50, inputCachedTokens: 0, cacheWriteTokens: 0, outputTokens: 1, reasoningTokens: 0 },
+            usage: { inputUncachedTokens: 50, inputCachedTokens: 0, outputTokens: 1, reasoningTokens: 0 },
             topLogprobs: [
               { token: 'B', logprob: -0.05 },
               { token: 'A', logprob: -3.2 },
@@ -410,7 +410,7 @@ describe('packages/model-runtime 6 层可靠性治理管线', () => {
         return {
           text: '{"winnerKey":"candidate","confidenceBps":9900,"reason":"更自然"}',
           toolCalls: [],
-          usage: { inputUncachedTokens: 60, inputCachedTokens: 0, cacheWriteTokens: 0, outputTokens: 20, reasoningTokens: 0 },
+          usage: { inputUncachedTokens: 60, inputCachedTokens: 0, outputTokens: 20, reasoningTokens: 0 },
         };
       }),
       streamText: vi.fn(),
@@ -506,7 +506,7 @@ describe('packages/model-runtime 6 层可靠性治理管线', () => {
         yield { type: 'text-delta' as const, delta: '已生成半段有效输出' };
         yield {
           type: 'finish' as const,
-          usage: { inputUncachedTokens: 80, inputCachedTokens: 0, cacheWriteTokens: 0, outputTokens: 20, reasoningTokens: 0 },
+          usage: { inputUncachedTokens: 80, inputCachedTokens: 0, outputTokens: 20, reasoningTokens: 0 },
         };
         ac.abort();
         yield { type: 'text-delta' as const, delta: '后续被中止' };
@@ -569,14 +569,14 @@ describe('packages/model-runtime 6 层可靠性治理管线', () => {
           return {
             text: 'A',
             toolCalls: [],
-            usage: { inputUncachedTokens: 40, inputCachedTokens: 10, cacheWriteTokens: 0, outputTokens: 2, reasoningTokens: 0 },
+            usage: { inputUncachedTokens: 40, inputCachedTokens: 10, outputTokens: 2, reasoningTokens: 0 },
             topLogprobs: [],
           };
         }
         return {
           text: '{"winnerKey":"candidate","confidenceBps":9200,"reason":"二次结构化自评"}',
           toolCalls: [],
-          usage: { inputUncachedTokens: 60, inputCachedTokens: 5, cacheWriteTokens: 0, outputTokens: 18, reasoningTokens: 0 },
+          usage: { inputUncachedTokens: 60, inputCachedTokens: 5, outputTokens: 18, reasoningTokens: 0 },
         };
       }),
       streamText: vi.fn(),
@@ -598,7 +598,6 @@ describe('packages/model-runtime 6 层可靠性治理管线', () => {
     expect(res.meta.usage).toEqual({
       inputUncachedTokens: 100,
       inputCachedTokens: 15,
-      cacheWriteTokens: 0,
       outputTokens: 20,
       reasoningTokens: 0,
     });
@@ -610,7 +609,7 @@ describe('packages/model-runtime 6 层可靠性治理管线', () => {
       generateText: vi.fn(async () => ({
         text: '体验版免费试写结果',
         toolCalls: [],
-        usage: { inputUncachedTokens: 80, inputCachedTokens: 0, cacheWriteTokens: 0, outputTokens: 40, reasoningTokens: 0 },
+        usage: { inputUncachedTokens: 80, inputCachedTokens: 0, outputTokens: 40, reasoningTokens: 0 },
       })),
       streamText: vi.fn(),
     };
@@ -660,7 +659,6 @@ describe('packages/model-runtime 6 层可靠性治理管线', () => {
           usage: {
             inputUncachedTokens: 40,
             inputCachedTokens: 0,
-            cacheWriteTokens: 0,
             outputTokens: 12,
             reasoningTokens: 0,
           },

@@ -77,7 +77,7 @@ describe('packages/model-runtime 纯领域层与安全加密', () => {
     expect(anthropicMerged.prunedParams).toEqual(['topP', 'reasoningEffort']);
   });
 
-  it('token-normalizer: 4 大协议四维 Token 归一化无双算且支持累加', () => {
+  it('token-normalizer: 三维 Token（隐式前缀缓存命中）归一化无双算且支持累加', () => {
     const openaiUsage = normalizeTokenUsage('openai_chat', {
       promptTokens: 1000,
       cachedInputTokens: 400,
@@ -88,7 +88,6 @@ describe('packages/model-runtime 纯领域层与安全加密', () => {
     expect(openaiUsage).toEqual({
       inputUncachedTokens: 600,
       inputCachedTokens: 400,
-      cacheWriteTokens: 0,
       outputTokens: 500,
       reasoningTokens: 200,
     });
@@ -96,21 +95,30 @@ describe('packages/model-runtime 纯领域层与安全加密', () => {
     const anthropicUsage = normalizeTokenUsage('anthropic_messages', {
       inputTokens: 600,
       cachedInputTokens: 400,
-      cacheCreationInputTokens: 300,
       outputTokens: 250,
     });
     expect(anthropicUsage).toEqual({
       inputUncachedTokens: 600,
       inputCachedTokens: 400,
-      cacheWriteTokens: 300,
       outputTokens: 250,
+      reasoningTokens: 0,
+    });
+
+    const geminiUsage = normalizeTokenUsage('google_gemini', {
+      promptTokens: 1200,
+      cachedInputTokens: 700,
+      outputTokens: 150,
+    });
+    expect(geminiUsage).toEqual({
+      inputUncachedTokens: 500,
+      inputCachedTokens: 700,
+      outputTokens: 150,
       reasoningTokens: 0,
     });
 
     const sum = addTokenUsage(openaiUsage, anthropicUsage);
     expect(sum.inputUncachedTokens).toBe(1200);
     expect(sum.inputCachedTokens).toBe(800);
-    expect(sum.cacheWriteTokens).toBe(300);
     expect(sum.outputTokens).toBe(750);
   });
 
@@ -219,7 +227,7 @@ describe('packages/model-runtime 纯领域层与安全加密', () => {
       new StructuredOutputRepairError({
         reason: 'missing field',
         outputChars: 20,
-        accumulatedUsage: { inputUncachedTokens: 10, inputCachedTokens: 0, cacheWriteTokens: 0, outputTokens: 20, reasoningTokens: 0 },
+        accumulatedUsage: { inputUncachedTokens: 10, inputCachedTokens: 0, outputTokens: 20, reasoningTokens: 0 },
       }),
     );
     expect(l3Err.code).toBe('MODEL_STRUCTURED_OUTPUT_FAILED');

@@ -68,7 +68,6 @@ export function createOcrCapability(deps: PipelineDeps, driver: OcrProviderDrive
                   mode: 'LLM_TOKEN',
                   inputUncachedTokens: estimatedPages * 1500,
                   inputCachedTokens: 0,
-                  cacheWriteTokens: 0,
                   outputTokens: estimatedPages * 1000,
                 },
           rateLimitEstimatedTokens: estimatedPages * 2000,

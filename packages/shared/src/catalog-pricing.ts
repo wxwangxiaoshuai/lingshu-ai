@@ -154,7 +154,6 @@ export const PricingCostConfigSchema = z.discriminatedUnion('mode', [
     mode: z.literal('LLM_TOKEN'),
     inputUncachedPricePerMillionMicros: z.number().int().min(0),
     inputCachedPricePerMillionMicros: z.number().int().min(0),
-    cacheWritePricePerMillionMicros: z.number().int().min(0),
     outputPricePerMillionMicros: z.number().int().min(0),
     offPeakSchedule: OffPeakScheduleRuleSchema.optional(),
   }),
@@ -184,7 +183,6 @@ export const PricingChargeConfigSchema = z.discriminatedUnion('strategy', [
     pointsPerUnit: z.number().int().min(0).optional(),
     inputUncachedPointsPerMillion: z.number().int().min(0).optional(),
     inputCachedPointsPerMillion: z.number().int().min(0).optional(),
-    cacheWritePointsPerMillion: z.number().int().min(0).optional(),
     outputPointsPerMillion: z.number().int().min(0).optional(),
     offPeakBenefitMode: BenefitAllocationModeSchema.optional(),
     cacheBenefitMode: BenefitAllocationModeSchema.optional(),
@@ -202,13 +200,12 @@ export const PlanDiscountBpsMapSchema = z.record(
 );
 export type PlanDiscountBpsMap = Partial<Record<PlanCode, number>>;
 
-/** 物理用量入参（LLM 四维 Token 或通用按量整数） */
+/** 物理用量入参（LLM 三维 Token 或通用按量整数） */
 export const MeteringUsageInputSchema = z.discriminatedUnion('mode', [
   z.object({
     mode: z.literal('LLM_TOKEN'),
     inputUncachedTokens: z.number().int().min(0),
     inputCachedTokens: z.number().int().min(0).optional(),
-    cacheWriteTokens: z.number().int().min(0).optional(),
     outputTokens: z.number().int().min(0),
   }),
   z.object({
@@ -294,14 +291,27 @@ export const CreatePricingMeterInputSchema = z
 export type CreatePricingMeterInput = z.infer<typeof CreatePricingMeterInputSchema>;
 
 /** 管理端：更新计量计价规则入参 */
-export const UpdatePricingMeterInputSchema = z.object({
-  displayName: z.string().trim().min(1).max(64).optional(),
-  costConfig: PricingCostConfigSchema.optional(),
-  chargeConfig: PricingChargeConfigSchema.optional(),
-  freeOnFailure: z.boolean().optional(),
-  planDiscountBps: PlanDiscountBpsMapSchema.optional(),
-  changeNote: z.string().trim().max(200).default(''),
-});
+export const UpdatePricingMeterInputSchema = z
+  .object({
+    displayName: z.string().trim().min(1).max(64).optional(),
+    costConfig: PricingCostConfigSchema.optional(),
+    chargeConfig: PricingChargeConfigSchema.optional(),
+    freeOnFailure: z.boolean().optional(),
+    planDiscountBps: PlanDiscountBpsMapSchema.optional(),
+    changeNote: z.string().trim().max(200).default(''),
+  })
+  .superRefine((v, ctx) => {
+    if (v.costConfig && v.chargeConfig) {
+      const violation = getChargeConfigModeViolation(v.costConfig.mode, v.chargeConfig);
+      if (violation) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['chargeConfig'],
+          message: violation,
+        });
+      }
+    }
+  });
 export type UpdatePricingMeterInput = z.infer<typeof UpdatePricingMeterInputSchema>;
 
 /** 管理端：切换计量规则状态入参 */

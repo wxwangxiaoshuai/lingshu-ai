@@ -144,7 +144,21 @@ describe('packages/billing dual-track usage metering & margin simulation (AC-04,
     expect(geoRes.points).toBe(15);
     expect(geoRes.costCnyMicros).toBe(45_000);
 
-    const video = getRule('media.video-remix');
+    const video: PricingMeterRuleSnapshot = {
+      meterKey: 'test.video-remix',
+      version: 1,
+      mode: 'FLAT_UNIT',
+      costConfig: {
+        mode: 'FLAT_UNIT',
+        unitName: '分钟',
+        unitStep: 60,
+        roundingMode: 'CEIL',
+        unitCostMicros: 60_000,
+      },
+      chargeConfig: { strategy: 'FIXED_POINTS', pointsPerUnit: 20 },
+      freeOnFailure: true,
+      planDiscountBps: {},
+    };
     const videoRes = calculateUsageMetering({
       rule: video,
       usage: { mode: 'FLAT_UNIT', quantity: 61 }, // 61 秒 -> 向上取整 2 分钟
@@ -323,7 +337,6 @@ describe('packages/billing dual-track usage metering & margin simulation (AC-04,
         mode: 'LLM_TOKEN',
         inputUncachedPricePerMillionMicros: 1_000_000,
         inputCachedPricePerMillionMicros: 0,
-        cacheWritePricePerMillionMicros: 0,
         outputPricePerMillionMicros: 2_000_000,
       },
       chargeConfig: { strategy: 'PLATFORM_ABSORBED' },
@@ -338,5 +351,63 @@ describe('packages/billing dual-track usage metering & margin simulation (AC-04,
     expect(llmRes.points).toBe(0);
     expect(llmRes.costCnyMicros).toBe(2_000);
     expect(llmRes.breakdown.platformAbsorbed).toBe(true);
+  });
+
+  it('Feature 900: 隐式前缀缓存三维计量、独立红利归属与追爆规则 Seed 校验', () => {
+    const deepseek = getRule('llm.deepseek.deepseek-chat');
+    // 1. 历史快照兼容：含旧 cacheWritePricePerMillionMicros 仍可安全计算
+    const legacySnapshot = {
+      ...deepseek,
+      costConfig: {
+        ...deepseek.costConfig,
+        cacheWritePricePerMillionMicros: 9_999_999,
+      },
+    } as unknown as PricingMeterRuleSnapshot;
+    const res = calculateUsageMetering({
+      rule: legacySnapshot,
+      usage: { mode: 'LLM_TOKEN', inputUncachedTokens: 100_000, inputCachedTokens: 500_000, outputTokens: 100_000 },
+      occurredAt: peakAt,
+    });
+    // 成本: 0.1*2M + 0.5*40k + 0.1*8M = 1_020_000 微元
+    expect(res.costCnyMicros).toBe(1_020_000);
+    // cacheBenefitMode='PASS_THROUGH', 2.5x, 1点=10k微元 -> 255 点
+    expect(res.points).toBe(255);
+    expect(res.breakdown).not.toHaveProperty('cacheWriteTokens');
+
+    // 2. LLM_TOKEN + FIXED_POINTS 三维独立扣分（无 ×4 硬编码）
+    const fixedLlm: PricingMeterRuleSnapshot = {
+      meterKey: 'llm.fixed.test',
+      version: 1,
+      mode: 'LLM_TOKEN',
+      costConfig: {
+        mode: 'LLM_TOKEN',
+        inputUncachedPricePerMillionMicros: 1_000_000,
+        inputCachedPricePerMillionMicros: 100_000,
+        outputPricePerMillionMicros: 3_000_000,
+      },
+      chargeConfig: {
+        strategy: 'FIXED_POINTS',
+        inputUncachedPointsPerMillion: 200,
+        inputCachedPointsPerMillion: 20,
+        outputPointsPerMillion: 500,
+        cacheBenefitMode: 'PASS_THROUGH',
+        offPeakBenefitMode: 'PLATFORM_ARBITRAGE',
+      },
+      freeOnFailure: true,
+      planDiscountBps: {},
+    };
+    const fixedRes = calculateUsageMetering({
+      rule: fixedLlm,
+      usage: { mode: 'LLM_TOKEN', inputUncachedTokens: 1_000_000, inputCachedTokens: 1_000_000, outputTokens: 1_000_000 },
+      occurredAt: peakAt,
+    });
+    expect(fixedRes.points).toBe(720);
+
+    // 3. 追爆 3 条新计价项已入 Seed，废弃规则已移除
+    expect(getRule('viral.deconstruct').chargeConfig.strategy).toBe('FIXED_POINTS');
+    expect(getRule('viral.draft_generate').chargeConfig.strategy).toBe('FIXED_POINTS');
+    expect(getRule('viral.video_render').chargeConfig.strategy).toBe('FIXED_POINTS');
+    expect(DEFAULT_PRICING_METERS.map((m) => m.meterKey)).not.toContain('llm.vision-rpa');
+    expect(DEFAULT_PRICING_METERS.map((m) => m.meterKey)).not.toContain('media.video-remix');
   });
 });

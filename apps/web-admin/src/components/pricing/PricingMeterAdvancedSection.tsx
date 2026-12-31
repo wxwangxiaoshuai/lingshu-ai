@@ -1,5 +1,6 @@
 import type {
   BenefitAllocationMode,
+  FlatUnitRoundingMode,
   PlanCode,
   PlanDiscountBpsMap,
   PricingChargeConfig,
@@ -16,6 +17,7 @@ import { AdminMarginSimulatorPanel } from '../../pages/billing/AdminMarginSimula
 import {
   BENEFIT_OPTIONS,
   PLAN_DISCOUNT_FIELDS,
+  ROUNDING_MODE_OPTIONS,
   type PeakWindowDraft,
   type PricingMeterFormState,
 } from './pricing-meter-form.model';
@@ -51,12 +53,45 @@ export function PricingMeterAdvancedSection(props: PricingMeterAdvancedSectionPr
           meta: props.hasCustomAdvanced ? <Tag tone="wathet">已自定义</Tag> : '可选',
           content: (
             <div className="space-y-4 pt-2">
+              {form.mode === 'FLAT_UNIT' ? (
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <FormField
+                    label="计费步长"
+                    id="meter-unit-step"
+                    tooltip="按量计量时每多少原始单位计作 1 个计费块，默认 1。"
+                  >
+                    {(c) => (
+                      <TextInput
+                        {...c}
+                        name="unitStepText"
+                        inputMode="numeric"
+                        autoComplete="off"
+                        value={form.unitStepText}
+                        onChange={(e) => props.onPatch({ unitStepText: e.target.value })}
+                      />
+                    )}
+                  </FormField>
+                  <FormField label="取整方式" id="meter-rounding-mode">
+                    {(c) => (
+                      <SelectInput
+                        {...c}
+                        value={form.roundingMode}
+                        onValueChange={(v) =>
+                          props.onPatch({ roundingMode: v as FlatUnitRoundingMode })
+                        }
+                        options={ROUNDING_MODE_OPTIONS}
+                      />
+                    )}
+                  </FormField>
+                </div>
+              ) : null}
+
               {form.mode === 'LLM_TOKEN' && supportsPromptCache ? (
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <FormField
                     label="百万缓存命中输入成本（元）"
                     id="meter-cache-hit-cost"
-                    tooltip="重复系统提示词命中厂商 Prompt 缓存时的优惠输入进价；无优惠填 0。"
+                    tooltip="重复系统提示词命中厂商前缀隐式缓存时的优惠输入进价；无优惠填 0。"
                   >
                     {(c) => (
                       <TextInput
@@ -70,43 +105,67 @@ export function PricingMeterAdvancedSection(props: PricingMeterAdvancedSectionPr
                       />
                     )}
                   </FormField>
+                  {form.strategy === 'FIXED_POINTS' ? (
+                    <FormField
+                      label="百万缓存命中输入固定扣分（积分）"
+                      id="meter-fixed-cached-pts"
+                      tooltip="仅在缓存命中红利让渡商家时生效。"
+                    >
+                      {(c) => (
+                        <TextInput
+                          {...c}
+                          name="inputCachedPointsPerMillion"
+                          inputMode="numeric"
+                          autoComplete="off"
+                          type="number"
+                          min={0}
+                          step={1}
+                          value={form.inputCachedPointsPerMillion}
+                          onChange={(e) =>
+                            props.onPatch({ inputCachedPointsPerMillion: e.target.value })
+                          }
+                        />
+                      )}
+                    </FormField>
+                  ) : null}
+                </div>
+              ) : null}
+
+              {form.mode === 'LLM_TOKEN' && supportsPromptCache && !isPlatformAbsorbed ? (
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <FormField
-                    label="百万缓存写入成本（元）"
-                    id="meter-cache-write-cost"
-                    tooltip="首次写入厂商 Prompt 缓存时收取的写入进价，国产厂商通常填 0。"
+                    label="缓存命中红利归属"
+                    id="meter-cache-benefit"
+                    tooltip="前缀隐式缓存命中省下的成本归属：让渡商家或归平台毛利。"
                   >
                     {(c) => (
-                      <TextInput
+                      <SelectInput
                         {...c}
-                        name="cacheWriteYuan"
-                        inputMode="decimal"
-                        autoComplete="off"
-                        placeholder="无写入费用填 0…"
-                        value={form.cacheWriteYuan}
-                        onChange={(e) => props.onPatch({ cacheWriteYuan: e.target.value })}
+                        value={form.cacheBenefitMode}
+                        onValueChange={(v) =>
+                          props.onPatch({ cacheBenefitMode: v as BenefitAllocationMode })
+                        }
+                        options={BENEFIT_OPTIONS}
+                      />
+                    )}
+                  </FormField>
+                  <FormField
+                    label="低谷时段红利归属"
+                    id="meter-offpeak-benefit"
+                    tooltip="厂商低谷时段降价省下的成本归属：让渡商家或归平台毛利。"
+                  >
+                    {(c) => (
+                      <SelectInput
+                        {...c}
+                        value={form.offPeakBenefitMode}
+                        onValueChange={(v) =>
+                          props.onPatch({ offPeakBenefitMode: v as BenefitAllocationMode })
+                        }
+                        options={BENEFIT_OPTIONS}
                       />
                     )}
                   </FormField>
                 </div>
-              ) : null}
-
-              {form.strategy === 'COST_MARKUP' && supportsPromptCache ? (
-                <FormField
-                  label="低谷/缓存红利归属"
-                  id="meter-benefit"
-                  tooltip="厂商缓存命中或低谷降价省下的成本归属：让利商家或归平台毛利。"
-                >
-                  {(c) => (
-                    <SelectInput
-                      {...c}
-                      value={form.offPeakBenefitMode}
-                      onValueChange={(v) =>
-                        props.onPatch({ offPeakBenefitMode: v as BenefitAllocationMode })
-                      }
-                      options={BENEFIT_OPTIONS}
-                    />
-                  )}
-                </FormField>
               ) : null}
 
               {form.mode === 'LLM_TOKEN' && supportsPromptCache ? (
@@ -161,6 +220,7 @@ export function PricingMeterAdvancedSection(props: PricingMeterAdvancedSectionPr
                 meterKey={form.meterKey}
                 mode={form.mode}
                 hasOutputTokens={props.hasOutputTokens}
+                supportsPromptCache={supportsPromptCache}
                 freeOnFailure={form.freeOnFailure}
                 planDiscountBps={props.planDiscountBpsPreview}
                 buildConfigs={props.buildConfigs}

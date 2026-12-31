@@ -331,7 +331,7 @@ describe('总管家门店钉死、邀请幂等脱敏与权限/余额最前置拦
       parameters: z.object({ storeId: z.string(), role: z.string() }),
       requiredPermission: 'team.manage',
       hitlLevel: 'L2_INLINE_CONFIRM',
-      meterKey: 'agent.llm_step',
+      meterKey: 'test.invite_precheck',
       recoveryPolicy: 'IDEMPOTENT_REPLAY',
       async execute() {
         return { ok: true };

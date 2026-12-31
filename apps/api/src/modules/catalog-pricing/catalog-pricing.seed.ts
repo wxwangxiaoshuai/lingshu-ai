@@ -20,6 +20,8 @@ const LEGACY_LEGAL_PACKAGED_METER_KEYS = [
   'legal.contract_diff',
   'legal.company_risk_check',
   'legal.marketing_audit',
+  'llm.vision-rpa',
+  'media.video-remix',
 ] as const;
 const PLAN_SKU_CODES = new Set(['TRIAL_PACK_990', 'PLAN_LITE', 'PLAN_PRO', 'PLAN_ENTERPRISE']);
 const CREDIT_PACK_SKU_CODES = new Set(['CREDIT_PACK_100', 'CREDIT_PACK_500', 'CREDIT_PACK_2000']);
@@ -198,11 +200,15 @@ export async function seedCatalogAndPricing(
     insertedMeters += 1;
   }
 
-  // 903 存量库平滑归档旧 4 条打包固定价法务计价规则并失效缓存（保留历史流水外键语义，不物理删除）
+  // 903/900 存量库平滑归档旧打包固定价法务规则及零运行期调用的废弃计价项（保留历史快照，不物理删除）
   const archivedMeterKeys: string[] = [];
   for (const legacyKey of LEGACY_LEGAL_PACKAGED_METER_KEYS) {
     const existing = await store.findMeterByKey(legacyKey);
     if (existing && existing.status !== 'ARCHIVED') {
+      const note =
+        legacyKey.startsWith('legal.')
+          ? 'Feature 903：全站统一按量计费收口，归档旧打包固定价规则'
+          : 'Feature 900：归档无运行期调用的废弃预设规则';
       await store.updateMeterWithSnapshot(legacyKey, (prev) => ({
         next: {
           displayName: prev.displayName,
@@ -212,9 +218,9 @@ export async function seedCatalogAndPricing(
           freeOnFailure: prev.freeOnFailure,
           planDiscountBps: prev.planDiscountBps,
           updatedBy: SEED_ACTOR_ID,
-          changeNote: 'Feature 903：全站统一按量计费收口，归档旧打包固定价规则',
+          changeNote: note,
         },
-        changeNote: 'Feature 903：全站统一按量计费收口，归档旧打包固定价规则',
+        changeNote: note,
         actorId: SEED_ACTOR_ID,
       }));
       archivedMeterKeys.push(legacyKey);

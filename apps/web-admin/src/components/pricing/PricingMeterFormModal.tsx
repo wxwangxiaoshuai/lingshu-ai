@@ -96,11 +96,12 @@ export function PricingMeterFormModal(props: PricingMeterFormModalProps) {
   const unitBasisPreview = formatUnitBasisCostPreview(form.unitCostYuan, form.priceBasisText, form.unitName);
 
   const hasCustomAdvanced = Boolean(
-    (supportsPromptCache &&
-      (Number(form.inputCachedYuan || '0') > 0 || Number(form.cacheWriteYuan || '0') > 0)) ||
+    (supportsPromptCache && Number(form.inputCachedYuan || '0') > 0) ||
+      (supportsPromptCache && form.strategy === 'FIXED_POINTS' && Number(form.inputCachedPointsPerMillion || '0') > 0) ||
       (supportsPromptCache &&
-        form.strategy === 'COST_MARKUP' &&
-        form.offPeakBenefitMode !== 'PLATFORM_ARBITRAGE') ||
+        !isPlatformAbsorbed &&
+        (form.offPeakBenefitMode !== 'PLATFORM_ARBITRAGE' || form.cacheBenefitMode !== 'PASS_THROUGH')) ||
+      (form.mode === 'FLAT_UNIT' && (form.unitStepText.trim() !== '1' || form.roundingMode !== 'CEIL')) ||
       form.offPeakEnabled ||
       (!isPlatformAbsorbed &&
         PLAN_DISCOUNT_FIELDS.some(({ code }) => form.planDiscountTexts[code].trim().length > 0)),

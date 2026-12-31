@@ -71,7 +71,6 @@ export interface ModelInvocationLogSummaryRow {
   readonly fallbackTraceJson: ModelAttemptTrace[];
   readonly inputUncachedTokens: number;
   readonly inputCachedTokens: number;
-  readonly cacheWriteTokens: number;
   readonly outputTokens: number;
   readonly reasoningTokens: number;
   readonly ttftMs: number | null;
@@ -595,7 +594,6 @@ export interface InsertModelInvocationLogInput {
   readonly fallbackTraceJson: readonly ModelAttemptTrace[];
   readonly inputUncachedTokens: number;
   readonly inputCachedTokens: number;
-  readonly cacheWriteTokens: number;
   readonly outputTokens: number;
   readonly reasoningTokens: number;
   readonly ttftMs?: number | null;
@@ -646,7 +644,6 @@ const SUMMARY_COLUMNS = {
   fallbackTraceJson: modelInvocationLogs.fallbackTraceJson,
   inputUncachedTokens: modelInvocationLogs.inputUncachedTokens,
   inputCachedTokens: modelInvocationLogs.inputCachedTokens,
-  cacheWriteTokens: modelInvocationLogs.cacheWriteTokens,
   outputTokens: modelInvocationLogs.outputTokens,
   reasoningTokens: modelInvocationLogs.reasoningTokens,
   ttftMs: modelInvocationLogs.ttftMs,
@@ -697,7 +694,6 @@ export const modelInvocationLogRepository = {
       fallbackTraceJson: [...input.fallbackTraceJson],
       inputUncachedTokens: input.inputUncachedTokens,
       inputCachedTokens: input.inputCachedTokens,
-      cacheWriteTokens: input.cacheWriteTokens,
       outputTokens: input.outputTokens,
       reasoningTokens: input.reasoningTokens,
       ttftMs: input.ttftMs ?? null,

@@ -71,7 +71,6 @@ function buildUsageInput(
     mode: 'LLM_TOKEN',
     inputUncachedTokens: tokenUsage.inputUncachedTokens,
     inputCachedTokens: tokenUsage.inputCachedTokens,
-    cacheWriteTokens: tokenUsage.cacheWriteTokens,
     outputTokens: tokenUsage.outputTokens,
   };
 }

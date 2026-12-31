@@ -150,10 +150,9 @@ function calculateLlmTokenMetering(
 ): UsageMeteringResult {
   const inUncached = BigInt(Math.max(0, Math.trunc(usage.inputUncachedTokens)));
   const inCached = BigInt(Math.max(0, Math.trunc(usage.inputCachedTokens ?? 0)));
-  const cacheWrite = BigInt(Math.max(0, Math.trunc(usage.cacheWriteTokens ?? 0)));
   const outTokens = BigInt(Math.max(0, Math.trunc(usage.outputTokens)));
 
-  if (inUncached + inCached + cacheWrite + outTokens === 0n) {
+  if (inUncached + inCached + outTokens === 0n) {
     return { points: 0, costCnyMicros: 0, isOffPeak: false, breakdown: { mode: 'LLM_TOKEN', zeroUsage: true } };
   }
 
@@ -162,12 +161,10 @@ function calculateLlmTokenMetering(
 
   const pUncached = BigInt(costConfig.inputUncachedPricePerMillionMicros);
   const pCached = BigInt(costConfig.inputCachedPricePerMillionMicros);
-  const pCacheWrite = BigInt(costConfig.cacheWritePricePerMillionMicros);
   const pOutput = BigInt(costConfig.outputPricePerMillionMicros);
 
   // COGS 轨道：在未除缩放分子（10^-6 微元）上执行全局单次 ceilDivBigInt（F-01）
-  const rawPeakCostScaled =
-    inUncached * pUncached + inCached * pCached + cacheWrite * pCacheWrite + outTokens * pOutput;
+  const rawPeakCostScaled = inUncached * pUncached + inCached * pCached + outTokens * pOutput;
   const actualCostMicros = ceilDivBigInt(rawPeakCostScaled * offPeakBps, ONE_MILLION * BPS_BIGINT);
 
   // 平台承担策略：精确核算采购成本，对外扣分固定为 0（不受最低 1 积分约束）
@@ -180,7 +177,6 @@ function calculateLlmTokenMetering(
         mode: 'LLM_TOKEN',
         inputUncachedTokens: Number(inUncached),
         inputCachedTokens: Number(inCached),
-        cacheWriteTokens: Number(cacheWrite),
         outputTokens: Number(outTokens),
         offPeakBps: Number(offPeakBps),
         planDiscountBps: Number(planDiscountBps),
@@ -194,8 +190,7 @@ function calculateLlmTokenMetering(
   if (rule.chargeConfig.strategy === 'COST_MARKUP') {
     const effectiveCachedPrice =
       rule.chargeConfig.cacheBenefitMode === 'PLATFORM_ARBITRAGE' ? pUncached : pCached;
-    const rawBasisPeakScaled =
-      inUncached * pUncached + inCached * effectiveCachedPrice + cacheWrite * pCacheWrite + outTokens * pOutput;
+    const rawBasisPeakScaled = inUncached * pUncached + inCached * effectiveCachedPrice + outTokens * pOutput;
     const chargeOffPeakBps = rule.chargeConfig.offPeakBenefitMode === 'PASS_THROUGH' ? offPeakBps : BPS_BIGINT;
     const numerator =
       rawBasisPeakScaled * chargeOffPeakBps * BigInt(rule.chargeConfig.markupBps) * planDiscountBps;
@@ -211,7 +206,6 @@ function calculateLlmTokenMetering(
     const weightedTokens =
       inUncached * BigInt(rule.chargeConfig.inputUncachedPointsPerMillion ?? 0) +
       inCached * cachedRate +
-      cacheWrite * BigInt(rule.chargeConfig.cacheWritePointsPerMillion ?? 0) +
       outTokens * BigInt(rule.chargeConfig.outputPointsPerMillion ?? 0);
     computedPoints = ceilDivBigInt(
       weightedTokens * chargeOffPeakBps * planDiscountBps,
@@ -227,7 +221,6 @@ function calculateLlmTokenMetering(
       mode: 'LLM_TOKEN',
       inputUncachedTokens: Number(inUncached),
       inputCachedTokens: Number(inCached),
-      cacheWriteTokens: Number(cacheWrite),
       outputTokens: Number(outTokens),
       offPeakBps: Number(offPeakBps),
       planDiscountBps: Number(planDiscountBps),

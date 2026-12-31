@@ -256,7 +256,6 @@ export function createHttpOcrDriver(executor: ProtocolExecutor): OcrProviderDriv
           tokenUsage: {
             inputUncachedTokens: json.usage?.prompt_tokens ?? 0,
             inputCachedTokens: 0,
-            cacheWriteTokens: 0,
             outputTokens: json.usage?.completion_tokens ?? 0,
             reasoningTokens: 0,
           },

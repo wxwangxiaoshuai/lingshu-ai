@@ -48,7 +48,6 @@ export interface CoreToolCall {
 export interface CoreChatMessage {
   readonly role: 'system' | 'user' | 'assistant' | 'tool';
   readonly content: string | readonly CoreChatContentPart[];
-  readonly cacheable?: boolean;
   readonly toolCalls?: readonly CoreToolCall[];
   readonly toolCallId?: string;
   readonly toolName?: string;

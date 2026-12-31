@@ -283,7 +283,7 @@ describe('959 JEV 双层裁决引擎与治理管线 (AC-02 ~ AC-05)', () => {
     const generateText = vi.fn(async () => ({
       text: 'B',
       toolCalls: [],
-      usage: { inputUncachedTokens: 100, inputCachedTokens: 0, cacheWriteTokens: 0, outputTokens: 1, reasoningTokens: 0 },
+      usage: { inputUncachedTokens: 100, inputCachedTokens: 0, outputTokens: 1, reasoningTokens: 0 },
       topLogprobs: [
         { token: 'B', logprob: -0.05 },
         { token: 'A', logprob: -3.2 },
@@ -349,7 +349,7 @@ describe('959 JEV 双层裁决引擎与治理管线 (AC-02 ~ AC-05)', () => {
       generateText: vi.fn(async () => ({
         text: JSON.stringify({ winnerKey: 'YES', confidenceBps: 9800, reason: '模型自评' }),
         toolCalls: [],
-        usage: { inputUncachedTokens: 80, inputCachedTokens: 0, cacheWriteTokens: 0, outputTokens: 20, reasoningTokens: 0 },
+        usage: { inputUncachedTokens: 80, inputCachedTokens: 0, outputTokens: 20, reasoningTokens: 0 },
       })),
       streamText: vi.fn(),
     };
@@ -381,7 +381,7 @@ describe('959 JEV 双层裁决引擎与治理管线 (AC-02 ~ AC-05)', () => {
       generateText: vi.fn(async () => ({
         text: 'C',
         toolCalls: [],
-        usage: { inputUncachedTokens: 90, inputCachedTokens: 0, cacheWriteTokens: 0, outputTokens: 1, reasoningTokens: 0 },
+        usage: { inputUncachedTokens: 90, inputCachedTokens: 0, outputTokens: 1, reasoningTokens: 0 },
         topLogprobs: [{ token: 'C', logprob: -0.1 }],
       })),
       streamText: vi.fn(),

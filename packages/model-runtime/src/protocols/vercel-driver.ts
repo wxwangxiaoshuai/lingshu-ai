@@ -75,17 +75,12 @@ function extractPlainText(content: ChatMessage['content']): string {
     .join('\n');
 }
 
-/** 将统一消息数组映射为 Vercel AI SDK v4 CoreMessage（支持多步 toolCalls/toolName 与 cacheable 缓存提示） */
+/** 将统一消息数组映射为 Vercel AI SDK v4 CoreMessage（支持多步 toolCalls/toolName，统一使用隐式前缀缓存） */
 export function toCoreMessages(
   messages: readonly ChatMessage[],
-  protocol: DecryptedProviderConfig['protocol'],
+  _protocol?: DecryptedProviderConfig['protocol'],
 ): CoreMessage[] {
   return messages.map((msg) => {
-    const cacheOpts =
-      protocol === 'anthropic_messages' && msg.cacheable
-        ? { anthropic: { cacheControl: { type: 'ephemeral' } } }
-        : undefined;
-
     // F-01 / R2-01：tool 结果消息严格按 AI SDK v4 CoreToolMessage 结构映射（含真实 toolName 与 result）
     if (msg.role === 'tool') {
       const textContent = extractPlainText(msg.content);
@@ -123,7 +118,6 @@ export function toCoreMessages(
       return {
         role: 'assistant',
         content: assistantParts,
-        ...(cacheOpts ? { providerOptions: cacheOpts } : {}),
       };
     }
 
@@ -131,20 +125,14 @@ export function toCoreMessages(
       return {
         role: msg.role,
         content: msg.content,
-        ...(cacheOpts ? { providerOptions: cacheOpts } : {}),
       };
     }
 
     const parts = msg.content.map((part) => {
       if (part.type === 'text') {
-        const partCacheOpts =
-          protocol === 'anthropic_messages' && (part.cacheable || msg.cacheable)
-            ? { anthropic: { cacheControl: { type: 'ephemeral' } } }
-            : undefined;
         return {
           type: 'text' as const,
           text: part.text,
-          ...(partCacheOpts ? { providerOptions: partCacheOpts } : {}),
         };
       }
       if (part.type === 'image') {
@@ -182,7 +170,6 @@ export function toCoreMessages(
     return {
       role: msg.role,
       content: textOnly,
-      ...(cacheOpts ? { providerOptions: cacheOpts } : {}),
     };
   });
 }
@@ -231,18 +218,20 @@ function extractRawUsage(
 ) {
   const openaiMeta = providerMetadata?.['openai'] ?? {};
   const anthropicMeta = providerMetadata?.['anthropic'] ?? {};
+  const googleMeta = providerMetadata?.['google'] ?? {};
+  const googleUsageMeta = (googleMeta['usageMetadata'] as Record<string, unknown> | undefined) ?? {};
   const cachedInputTokens =
     toNum(openaiMeta['cachedPromptTokens']) ||
     toNum(anthropicMeta['cacheReadInputTokens']) ||
+    toNum(googleMeta['cachedContentTokenCount']) ||
+    toNum(googleUsageMeta['cachedContentTokenCount']) ||
     0;
-  const cacheCreationInputTokens = toNum(anthropicMeta['cacheCreationInputTokens']) || 0;
   const reasoningTokens = toNum(openaiMeta['reasoningTokens']) || 0;
 
   return {
     promptTokens: usage?.promptTokens ?? 0,
     completionTokens: usage?.completionTokens ?? 0,
     cachedInputTokens,
-    cacheCreationInputTokens,
     reasoningTokens,
     outputIncludesReasoning: true,
   };

@@ -31,7 +31,6 @@ interface QuickPricingRow {
   readonly unitName: string;
   readonly inputUncachedYuan: string;
   readonly inputCachedYuan: string;
-  readonly cacheWriteYuan: string;
   readonly outputYuan: string;
   readonly unitCostYuan: string;
   readonly priceBasisText: string;
@@ -53,8 +52,7 @@ function rowHasPriceDraft(row: QuickPricingRow): boolean {
     return Boolean(
       row.inputUncachedYuan.trim() ||
         row.outputYuan.trim() ||
-        row.inputCachedYuan.trim() ||
-        row.cacheWriteYuan.trim(),
+        row.inputCachedYuan.trim(),
     );
   }
   return Boolean(row.unitCostYuan.trim());
@@ -72,7 +70,6 @@ function buildInitialRows(models: readonly AdminModelAssetDto[]): QuickPricingRo
         unitName: manifest.recommendedUnitName || '次',
         inputUncachedYuan: '',
         inputCachedYuan: '',
-        cacheWriteYuan: '',
         outputYuan: '',
         unitCostYuan: '',
         priceBasisText: '1',
@@ -142,10 +139,6 @@ export function BatchQuickPricingPanel({
               manifest.supportsPromptCache && row.inputCachedYuan.trim()
                 ? yuanStringToMicros(row.inputCachedYuan.trim())
                 : 0;
-            const cacheWriteMicros =
-              manifest.supportsPromptCache && row.cacheWriteYuan.trim()
-                ? yuanStringToMicros(row.cacheWriteYuan.trim())
-                : 0;
             const outMicros = manifest.hasOutputTokens ? yuanStringToMicros(row.outputYuan.trim()) : 0;
             const parsedMul = parseMultiplierToMarkupBps(row.multiplierText);
             if (!parsedMul.ok) throw new Error(parsedMul.error);
@@ -158,7 +151,6 @@ export function BatchQuickPricingPanel({
                 mode: 'LLM_TOKEN',
                 inputUncachedPricePerMillionMicros: inMicros,
                 inputCachedPricePerMillionMicros: cachedMicros,
-                cacheWritePricePerMillionMicros: cacheWriteMicros,
                 outputPricePerMillionMicros: outMicros,
               },
               chargeConfig: {
@@ -360,44 +352,24 @@ export function BatchQuickPricingPanel({
                       )}
                     </FormField>
                     {manifest.supportsPromptCache ? (
-                      <>
-                        <FormField
-                          label="百万命中缓存进价（元）"
-                          id={`bqp-cached-${row.model.id}`}
-                          description="选填，留空按 0"
-                        >
-                          {(c) => (
-                            <TextInput
-                              {...c}
-                              name={`inputCachedYuan-${row.model.id}`}
-                              disabled={isSaved}
-                              inputMode="decimal"
-                              autoComplete="off"
-                              placeholder="如 0.20…"
-                              value={row.inputCachedYuan}
-                              onChange={(e) => patchRow(row.model.modelKey, { inputCachedYuan: e.target.value })}
-                            />
-                          )}
-                        </FormField>
-                        <FormField
-                          label="百万写缓存进价（元）"
-                          id={`bqp-cache-write-${row.model.id}`}
-                          description="选填，留空按 0"
-                        >
-                          {(c) => (
-                            <TextInput
-                              {...c}
-                              name={`cacheWriteYuan-${row.model.id}`}
-                              disabled={isSaved}
-                              inputMode="decimal"
-                              autoComplete="off"
-                              placeholder="如 0.50…"
-                              value={row.cacheWriteYuan}
-                              onChange={(e) => patchRow(row.model.modelKey, { cacheWriteYuan: e.target.value })}
-                            />
-                          )}
-                        </FormField>
-                      </>
+                      <FormField
+                        label="百万命中缓存进价（元）"
+                        id={`bqp-cached-${row.model.id}`}
+                        description="隐式前缀缓存命中单价，留空按 0"
+                      >
+                        {(c) => (
+                          <TextInput
+                            {...c}
+                            name={`inputCachedYuan-${row.model.id}`}
+                            disabled={isSaved}
+                            inputMode="decimal"
+                            autoComplete="off"
+                            placeholder="如 0.20…"
+                            value={row.inputCachedYuan}
+                            onChange={(e) => patchRow(row.model.modelKey, { inputCachedYuan: e.target.value })}
+                          />
+                        )}
+                      </FormField>
                     ) : null}
                   </div>
                 ) : (
@@ -412,6 +384,7 @@ export function BatchQuickPricingPanel({
                       {(c) => (
                         <TextInput
                           {...c}
+                          name={`unitCostYuan-${row.model.id}`}
                           disabled={isSaved}
                           inputMode="decimal"
                           autoComplete="off"
@@ -425,6 +398,7 @@ export function BatchQuickPricingPanel({
                       {(c) => (
                         <TextInput
                           {...c}
+                          name={`priceBasisText-${row.model.id}`}
                           disabled={isSaved}
                           inputMode="numeric"
                           autoComplete="off"
@@ -453,6 +427,7 @@ export function BatchQuickPricingPanel({
                         {(c) => (
                           <TextInput
                             {...c}
+                            name={`pointsPerUnit-${row.model.id}`}
                             disabled={isSaved}
                             inputMode="numeric"
                             autoComplete="off"

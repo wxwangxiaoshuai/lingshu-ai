@@ -55,8 +55,8 @@ export interface MerchantViralRoutesDeps {
   readonly getSpendablePoints?: (ctx: TenantContext) => Promise<number>;
   readonly reserveRenderHold?: (
     ctx: TenantContext,
-    input: { readonly estimatedPoints: number; readonly idempotencyKey: string },
-  ) => Promise<{ readonly holdId: string }>;
+    input: { readonly estimatedPoints: number; readonly quantity?: number; readonly idempotencyKey: string },
+  ) => Promise<{ readonly holdId: string | null }>;
   readonly triggerRadarSweep?: (ctx: TenantContext, storeId: StoreId | null) => Promise<void>;
   readonly triggerMetricsCollect?: (
     ctx: TenantContext,

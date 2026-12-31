@@ -34,7 +34,7 @@ import { resolveAssetFilenameByMime } from '@lingshu/core-domains/wecom';
 import { createGeoComplianceAdapter,
   createBochaWebSearchAdapter,
   createMockWebSearchAdapter,
-  createGeoCreditPrecheckAdapter,createGeoCreditDeductAdapter,
+  createGeoCreditPrecheckAdapter,createGeoCreditDeductAdapter,createGeoMeteringCreditAdapter,
   createGeoDesktopDispatchAdapter,
   createGeoInfoCardService,
   createGeoJobEnqueueAdapter,
@@ -346,6 +346,7 @@ import { createViralModule, type ViralModule } from './modules/viral/viral.modul
 import {
   createViralBenchmarkSweepExecutor,
   createViralDesktopDispatchAdapter,
+  createViralMeteringSettlementAdapter,
 } from '@lingshu/core-domains/viral';
 import { registerMerchantViralRoutes, registerPublicDesktopViralRoutes } from './modules/viral/viral.routes.js';
 import {
@@ -1491,30 +1492,35 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
             { executionId: desktopExecutionId as never, reason },
           );
         },
-        creditSettlement: {
-          async reserveHold(ctx, input) {
-            const res = await creditService.holdCredits(ctx, {
-              meterKey: input.meterKey,
-              estimatedPoints: input.estimatedPoints,
-              bizRefId: input.idempotencyKey,
-              idempotencyKey: input.idempotencyKey,
-            });
-            return { holdId: res.holdId };
-          },
-          async settleHold(ctx, input) {
-            await creditService.commitHold(ctx, {
-              holdId: input.holdId as import('@lingshu/shared').HoldId,
-              actualPoints: input.actualPoints,
-              costCnyMicros: 0,
-            });
-          },
-          async releaseHold(ctx, input) {
-            await creditService.releaseHold(ctx, {
-              holdId: input.holdId as import('@lingshu/shared').HoldId,
-              reason: input.reason,
-            });
-          },
-        },
+        creditSettlement: catalogPricingCenter
+          ? createViralMeteringSettlementAdapter({
+              pricingService: catalogPricingCenter.pricingService,
+              meteringService: catalogPricingCenter.meteringService,
+            })
+          : {
+              async reserveHold(ctx, input) {
+                const res = await creditService.holdCredits(ctx, {
+                  meterKey: input.meterKey,
+                  estimatedPoints: input.estimatedPoints,
+                  bizRefId: input.idempotencyKey,
+                  idempotencyKey: input.idempotencyKey,
+                });
+                return { holdId: res.holdId };
+              },
+              async settleHold(ctx, input) {
+                await creditService.commitHold(ctx, {
+                  holdId: input.holdId as import('@lingshu/shared').HoldId,
+                  actualPoints: input.actualPoints,
+                  costCnyMicros: 0,
+                });
+              },
+              async releaseHold(ctx, input) {
+                await creditService.releaseHold(ctx, {
+                  holdId: input.holdId as import('@lingshu/shared').HoldId,
+                  reason: input.reason,
+                });
+              },
+            },
       });
       registerPublicDesktopViralRoutes(app, {
         desktopService,
@@ -2261,7 +2267,13 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
           trustProxy,
           leadAttributionQueryPort,
           complianceCheck: geoComplianceCheck,
-          creditPrecheck: geoCreditPrecheck,creditDeduct:createGeoCreditDeductAdapter(creditService),
+          creditPrecheck: geoCreditPrecheck,
+          creditDeduct: catalogPricingCenter
+            ? createGeoMeteringCreditAdapter({
+                pricingService: catalogPricingCenter.pricingService,
+                meteringService: catalogPricingCenter.meteringService,
+              })
+            : createGeoCreditDeductAdapter(creditService),
           desktopDispatch: geoDesktopDispatch,
           jobEnqueue: geoJobEnqueue,
           contentRewriter: createModelGeoContentRewriter({
@@ -2314,15 +2326,28 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
               const summary = await creditQueryPort.getAccountSummary(ctx);
               return summary.signedNetAvailablePoints;
             },
-            reserveRenderHold: async (ctx, input) => {
-              const res = await creditService.holdCredits(ctx, {
-                meterKey: 'viral_video_render',
-                estimatedPoints: input.estimatedPoints,
-                bizRefId: input.idempotencyKey,
-                idempotencyKey: input.idempotencyKey,
-              });
-              return { holdId: res.holdId };
-            },
+            reserveRenderHold: catalogPricingCenter
+              ? async (ctx, input) => {
+                  const adapter = createViralMeteringSettlementAdapter({
+                    pricingService: catalogPricingCenter!.pricingService,
+                    meteringService: catalogPricingCenter!.meteringService,
+                  });
+                  return adapter.reserveHold(ctx, {
+                    meterKey: 'viral.video_render',
+                    estimatedPoints: input.estimatedPoints,
+                    quantity: input.quantity ?? input.estimatedPoints,
+                    idempotencyKey: input.idempotencyKey,
+                  });
+                }
+              : async (ctx, input) => {
+                  const res = await creditService.holdCredits(ctx, {
+                    meterKey: 'viral.video_render',
+                    estimatedPoints: input.estimatedPoints,
+                    bizRefId: input.idempotencyKey,
+                    idempotencyKey: input.idempotencyKey,
+                  });
+                  return { holdId: res.holdId };
+                },
             triggerRadarSweep: async (ctx, storeId) => {
               await runRouteRadarSweep({ ctx, storeId });
             },

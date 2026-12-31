@@ -102,7 +102,6 @@ export async function executeEmbeddingBatches(input: {
           {
             inputUncachedTokens: totalInputTokens,
             inputCachedTokens: 0,
-            cacheWriteTokens: 0,
             outputTokens: 0,
             reasoningTokens: 0,
           },
@@ -130,7 +129,6 @@ export async function executeEmbeddingBatches(input: {
     usage: {
       inputUncachedTokens: totalInputTokens,
       inputCachedTokens: 0,
-      cacheWriteTokens: 0,
       outputTokens: 0,
       reasoningTokens: 0,
     },
@@ -175,7 +173,6 @@ export function createEmbeddingCapability(deps: PipelineDeps, driver: EmbeddingP
                 mode: 'LLM_TOKEN',
                 inputUncachedTokens: estInputTokens,
                 inputCachedTokens: 0,
-                cacheWriteTokens: 0,
                 outputTokens: 0,
               },
         rateLimitEstimatedTokens: estInputTokens,

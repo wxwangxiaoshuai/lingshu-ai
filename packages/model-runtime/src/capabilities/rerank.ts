@@ -43,7 +43,6 @@ export function createRerankCapability(deps: PipelineDeps, driver: RerankProtoco
                   mode: 'LLM_TOKEN',
                   inputUncachedTokens: estInputTokens,
                   inputCachedTokens: 0,
-                  cacheWriteTokens: 0,
                   outputTokens: 0,
                 },
           rateLimitEstimatedTokens: estInputTokens,
@@ -89,7 +88,6 @@ export function createRerankCapability(deps: PipelineDeps, driver: RerankProtoco
             tokenUsage: {
               inputUncachedTokens: out.inputTokens,
               inputCachedTokens: 0,
-              cacheWriteTokens: 0,
               outputTokens: 0,
               reasoningTokens: 0,
             },

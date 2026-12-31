@@ -140,7 +140,6 @@ export function createJevCapability(
             mode: 'LLM_TOKEN',
             inputUncachedTokens: outcome.usage.inputUncachedTokens,
             inputCachedTokens: outcome.usage.inputCachedTokens,
-            cacheWriteTokens: outcome.usage.cacheWriteTokens,
             outputTokens: candidate.modelType === 'jev' ? 0 : outcome.usage.outputTokens,
           };
         }
@@ -152,7 +151,6 @@ export function createJevCapability(
           mode: 'LLM_TOKEN',
           inputUncachedTokens: estimatedInput,
           inputCachedTokens: 0,
-          cacheWriteTokens: 0,
           outputTokens:
             candidate.modelType === 'jev'
               ? 0
@@ -190,7 +188,6 @@ export function createJevCapability(
             usage: {
               inputUncachedTokens: out.inputTokens,
               inputCachedTokens: 0,
-              cacheWriteTokens: 0,
               outputTokens: 0,
               reasoningTokens: 0,
             },

@@ -5,7 +5,7 @@ import { serializeMessages } from './openai-compat-driver.js';
 
 describe('model-runtime multi-step tool calling serialization (F-01 / R2-01)', () => {
   const multiStepMessages: readonly ChatMessage[] = [
-    { role: 'system', content: 'You are LingShu Orchestrator.', cacheable: true },
+    { role: 'system', content: 'You are LingShu Orchestrator.' },
     { role: 'user', content: '查一下门店退款政策' },
     {
       role: 'assistant',
@@ -26,9 +26,11 @@ describe('model-runtime multi-step tool calling serialization (F-01 / R2-01)', (
     },
   ];
 
-  it('vercel-driver toCoreMessages maps assistant.toolCalls (v4 args) and tool.toolName (v4 result)', () => {
+  it('vercel-driver toCoreMessages maps assistant.toolCalls (v4 args) and tool.toolName without cacheControl', () => {
     const core = toCoreMessages(multiStepMessages, 'anthropic_messages');
     expect(core).toHaveLength(4);
+    expect(core[0]).toEqual({ role: 'system', content: 'You are LingShu Orchestrator.' });
+    expect(JSON.stringify(core)).not.toContain('cacheControl');
     expect(core[2]).toEqual({
       role: 'assistant',
       content: [

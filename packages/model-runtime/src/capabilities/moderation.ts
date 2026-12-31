@@ -144,7 +144,6 @@ export function createModerationCapability(deps: PipelineDeps, driver: Moderatio
                   mode: 'LLM_TOKEN',
                   inputUncachedTokens: estInputTokens,
                   inputCachedTokens: 0,
-                  cacheWriteTokens: 0,
                   outputTokens: 256,
                 },
           rateLimitEstimatedTokens: estInputTokens + 256,

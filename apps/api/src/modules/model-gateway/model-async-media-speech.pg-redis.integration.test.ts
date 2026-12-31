@@ -1360,7 +1360,7 @@ describe('Feature 977: 范式 B 异步媒资与语音引擎（PG + Redis 真机�
           protocol: 'moderation_standard',
           attempts: [],
           latencyMs: 10,
-          usage: { inputUncachedTokens: 0, inputCachedTokens: 0, cacheWriteTokens: 0, outputTokens: 0, reasoningTokens: 0 },
+          usage: { inputUncachedTokens: 0, inputCachedTokens: 0, outputTokens: 0, reasoningTokens: 0 },
         },
         billingSummary: { billingMode: 'COST_ONLY', points: 0, costCnyMicros: 0 },
       }),

@@ -53,11 +53,16 @@ export interface ViralVideoRenderDeps {
         readonly text: string;
         readonly voiceId: string;
         readonly saveToCos: true;
-        readonly billingContext: {
-          readonly mode: 'AGGREGATE_TO_PARENT';
-          readonly parentBizKey: string;
-          readonly parentHoldId: HoldId;
-        };
+        readonly billingContext:
+          | {
+              readonly mode: 'AGGREGATE_TO_PARENT';
+              readonly parentBizKey: string;
+              readonly parentHoldId: HoldId;
+            }
+          | {
+              readonly mode: 'PLATFORM_WAIVED';
+              readonly reason: string;
+            };
       },
     ): Promise<{
       readonly fileId?: string;
@@ -193,6 +198,7 @@ export async function executeViralVideoRenderJob(
       return;
     }
     if (!draft || !renderJob || renderJob.status === 'CANCELLED' || draft.version !== job.draftVersion) {
+      const hadHold = Boolean(holdId);
       if (holdId) {
         await deps.metering.releaseHold(job.ctx, {
           holdId,
@@ -201,12 +207,21 @@ export async function executeViralVideoRenderJob(
         });
         holdId = null;
       }
+      if (renderJob && renderJob.status !== 'CANCELLED') {
+        await withTenantTransaction(deps.db, job.tenantId, (tx) =>
+          viralRepository.updateRenderJob(tx, job.tenantId, job.renderJobId, {
+            status: 'CANCELLED',
+            settlementStatus: hadHold ? 'RELEASED' : 'SETTLED',
+            errorCode: 'DRAFT_SUPERSEDED_OR_CANCELLED',
+            errorMessage: '草稿已变更或已失效，已取消本次渲染任务',
+            finishedAt: new Date(),
+          }),
+        );
+      }
       return;
     }
 
-    if (!holdId) {
-      throw new Error('VIRAL_RENDER_HOLD_ID_REQUIRED');
-    }
+    // 平台承担（holdId === null）允许跳过预冻结；TTS 子调用改走 PLATFORM_WAIVED 仅记 COGS 不扣费
 
     const storyboard = (draft.storyboardJson ?? []) as unknown as ViralStoryboardSegment[];
     const videoPack = (draft.videoPackJson ?? {}) as Partial<ViralVideoPack>;
@@ -261,11 +276,16 @@ export async function executeViralVideoRenderJob(
         text: seg.spokenText,
         voiceId,
         saveToCos: true,
-        billingContext: {
-          mode: 'AGGREGATE_TO_PARENT',
-          parentBizKey: `viral_render:${job.renderJobId}`,
-          parentHoldId: holdId!,
-        },
+        billingContext: holdId
+          ? {
+              mode: 'AGGREGATE_TO_PARENT',
+              parentBizKey: `viral_render:${job.renderJobId}`,
+              parentHoldId: holdId,
+            }
+          : {
+              mode: 'PLATFORM_WAIVED',
+              reason: 'VIRAL_VIDEO_RENDER_PLATFORM_ABSORBED',
+            },
       });
       if (!tts.fileId) throw new Error('TTS_FILE_ID_MISSING');
 
@@ -392,17 +412,19 @@ export async function executeViralVideoRenderJob(
       holdId = null;
     }
   } catch (err) {
-    if (!persistedForSettlement && holdId) {
+    if (!persistedForSettlement) {
       const isCancelled = err instanceof ViralRenderCancelledError;
-      await deps.metering.releaseHold(job.ctx, {
-        holdId,
-        failureReason: isCancelled ? 'RENDER_CANCELLED' : 'RENDER_FAILED',
-        forceCancel: isCancelled,
-      });
+      if (holdId) {
+        await deps.metering.releaseHold(job.ctx, {
+          holdId,
+          failureReason: isCancelled ? 'RENDER_CANCELLED' : 'RENDER_FAILED',
+          forceCancel: isCancelled,
+        });
+      }
       await withTenantTransaction(deps.db, job.tenantId, (tx) =>
         viralRepository.updateRenderJob(tx, job.tenantId, job.renderJobId, {
           status: isCancelled ? 'CANCELLED' : 'FAILED',
-          settlementStatus: 'RELEASED',
+          settlementStatus: holdId ? 'RELEASED' : 'SETTLED',
           errorCode: isCancelled ? 'RENDER_CANCELLED' : 'RENDER_FAILED',
           errorMessage: err instanceof Error ? err.message.slice(0, 240) : '渲染失败',
           finishedAt: new Date(),

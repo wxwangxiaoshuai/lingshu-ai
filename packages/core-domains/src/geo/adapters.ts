@@ -40,6 +40,10 @@ import {
 } from '@lingshu/compliance';
 import type { RedisHandle } from '@lingshu/redis';
 import type { CreditQueryPort } from '../credit/credit-query.port.js';
+import type { PricingService } from '../catalog-pricing/pricing.service.js';
+import type { MeteringService } from '../catalog-pricing/metering.service.js';
+import { toPricingMeterRuleSnapshot } from '../catalog-pricing/domain/catalog-pricing.types.js';
+import { calculateUsageMetering } from '@lingshu/billing';
 import type {
   GeoBusinessProfileReaderPort,
   GeoComplianceCheckPort,
@@ -183,14 +187,49 @@ export function createPgFieldGuard(deps:{db:LingShuDb;redis:RedisHandle['client'
   return guardService;
 }
 
-/** 云端快检真实扣费适配器 */
+/** 云端快检动态计量适配器（真实读取 pricing_meters.geo.probe，支持改价、套餐折扣与 PLATFORM_ABSORBED） */
+export function createGeoMeteringCreditAdapter(deps: {
+  readonly pricingService: Pick<PricingService, 'getActiveMeterByKey'>;
+  readonly meteringService: Pick<MeteringService, 'meterAndConsume'>;
+}): GeoCreditDeductPort {
+  return {
+    async estimateCloudProbePoints(ctx, keywordCount) {
+      if (keywordCount <= 0) return 0;
+      const rule = await deps.pricingService.getActiveMeterByKey('geo.probe');
+      if (rule.chargeConfig.strategy === 'PLATFORM_ABSORBED') return 0;
+      const calc = calculateUsageMetering({
+        rule: toPricingMeterRuleSnapshot(rule),
+        usage: { mode: 'FLAT_UNIT', quantity: keywordCount },
+        occurredAt: new Date(),
+        planCode: ctx.entitlements?.planCode,
+      });
+      return calc.points;
+    },
+    async chargeCloudProbePoints(ctx, input) {
+      if (input.keywordCount <= 0) return;
+      const rule = await deps.pricingService.getActiveMeterByKey('geo.probe');
+      // 平台承担策略：不写入 0 分流水，直接放行
+      if (rule.chargeConfig.strategy === 'PLATFORM_ABSORBED') return;
+      await deps.meteringService.meterAndConsume(ctx, {
+        meterKey: 'geo.probe',
+        actualUsage: { mode: 'FLAT_UNIT', quantity: input.keywordCount },
+        idempotencyKey: input.idempotencyKey,
+        meta: { keywordCount: input.keywordCount },
+      });
+    },
+  };
+}
+
+/** 云端快检真实扣费适配器（仅作未装配 catalogPricingCenter 时的兜底） */
 export function createGeoCreditDeductAdapter(
   service: Pick<import('../credit/credit.service.js').CreditService, 'consumeDirect'>,
 ): GeoCreditDeductPort {
   return {
     async chargeCloudProbePoints(ctx, input) {
+      const points = input.points ?? 5 * input.keywordCount;
+      if (points <= 0) return;
       await service.consumeDirect(ctx, {
-        points: input.points,
+        points,
         meterKey: 'geo.probe',
         idempotencyKey: input.idempotencyKey,
         costCnyMicros: 15000 * input.keywordCount,

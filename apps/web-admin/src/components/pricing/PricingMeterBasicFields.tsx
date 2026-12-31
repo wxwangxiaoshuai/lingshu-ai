@@ -159,7 +159,7 @@ export function PricingMeterBasicFields(props: PricingMeterBasicFieldsProps) {
 
       {isPlatformAbsorbed ? (
         <InlineCallout tone="info">
-          商家调用不扣能量点，系统仍按真实租户记录采购成本，用于毛利核算与异常用量监控。
+          商家调用不扣积分，系统仍按真实租户记录采购成本，用于毛利核算与异常用量监控。
         </InlineCallout>
       ) : form.strategy === 'COST_MARKUP' ? (
         <div className="space-y-2">
@@ -191,6 +191,7 @@ export function PricingMeterBasicFields(props: PricingMeterBasicFieldsProps) {
                       key={preset}
                       type="button"
                       size="sm"
+                      aria-pressed={form.multiplierText.trim() === preset}
                       variant={form.multiplierText.trim() === preset ? 'primary' : 'secondary'}
                       onClick={() => props.onPatch({ multiplierText: preset })}
                     >
@@ -202,13 +203,44 @@ export function PricingMeterBasicFields(props: PricingMeterBasicFieldsProps) {
             )}
           </FormField>
         </div>
+      ) : form.mode === 'LLM_TOKEN' ? (
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <FormField label="百万未缓存输入固定扣分（积分）" id="meter-fixed-in-pts">
+            {(c) => (
+              <TextInput
+                {...c}
+                name="inputUncachedPointsPerMillion"
+                inputMode="numeric"
+                autoComplete="off"
+                type="number"
+                min={0}
+                step={1}
+                value={form.inputUncachedPointsPerMillion}
+                onChange={(e) => props.onPatch({ inputUncachedPointsPerMillion: e.target.value })}
+              />
+            )}
+          </FormField>
+          {props.hasOutputTokens ? (
+            <FormField label="百万输出固定扣分（积分）" id="meter-fixed-out-pts">
+              {(c) => (
+                <TextInput
+                  {...c}
+                  name="outputPointsPerMillion"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  type="number"
+                  min={0}
+                  step={1}
+                  value={form.outputPointsPerMillion}
+                  onChange={(e) => props.onPatch({ outputPointsPerMillion: e.target.value })}
+                />
+              )}
+            </FormField>
+          ) : null}
+        </div>
       ) : (
         <FormField
-          label={
-            form.mode === 'LLM_TOKEN'
-              ? '百万输入固定扣分（点）'
-              : `每${form.unitName.trim() || '次'}固定扣分（点）`
-          }
+          label={`每${form.unitName.trim() || '次'}固定扣分（积分）`}
           id="meter-fixed-pts"
         >
           {(c) => (
@@ -229,7 +261,7 @@ export function PricingMeterBasicFields(props: PricingMeterBasicFieldsProps) {
         <div className="flex items-center justify-between gap-2">
           <div className="space-y-0.5">
             <Text size="label" weight="medium">
-              任务失败免扣能量点
+              任务失败免扣积分
             </Text>
             {props.lockFreeOnFailure ? (
               <Text as="p" size="label" tone="muted">
@@ -241,7 +273,7 @@ export function PricingMeterBasicFields(props: PricingMeterBasicFieldsProps) {
             checked={props.lockFreeOnFailure ? true : form.freeOnFailure}
             disabled={props.lockFreeOnFailure}
             onCheckedChange={(freeOnFailure) => props.onPatch({ freeOnFailure })}
-            aria-label="任务失败免扣能量点"
+            aria-label="任务失败免扣积分"
           />
         </div>
       ) : null}

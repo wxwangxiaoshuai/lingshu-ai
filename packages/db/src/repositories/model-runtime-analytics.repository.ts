@@ -49,7 +49,6 @@ export interface OverviewModelAggregateRow {
   readonly costCnyMicros: number;
   readonly totalTokens: number;
   readonly cachedTokens: bigint;
-  readonly cacheWriteTokens: bigint;
   readonly callsWithCache: number;
 }
 
@@ -210,8 +209,7 @@ export const modelInvocationAnalyticsRepository = {
           COALESCE(SUM(cost_cny_micros), 0)::bigint AS cost_cny_micros,
           COALESCE(SUM(input_uncached_tokens + input_cached_tokens + output_tokens), 0)::bigint AS total_tokens,
           COALESCE(SUM(input_cached_tokens), 0)::bigint AS cached_tokens,
-          COALESCE(SUM(cache_write_tokens), 0)::bigint AS cache_write_tokens,
-          COUNT(*) FILTER (WHERE input_cached_tokens > 0 OR cache_write_tokens > 0)::int AS calls_with_cache
+          COUNT(*) FILTER (WHERE input_cached_tokens > 0)::int AS calls_with_cache
         FROM model_invocation_logs
         WHERE ${whereSql}
       GROUP BY model_key
@@ -302,7 +300,6 @@ export const modelInvocationAnalyticsRepository = {
       costCnyMicros: Number(r.cost_cny_micros ?? 0),
       totalTokens: Number(r.total_tokens ?? 0),
       cachedTokens: toBigInt(r.cached_tokens),
-      cacheWriteTokens: toBigInt(r.cache_write_tokens),
       callsWithCache: Number(r.calls_with_cache ?? 0),
     }));
 

@@ -92,6 +92,32 @@ export function buildOffPeakSchedule(
   };
 }
 
+/** 严格解析非负整数（允许 0，禁止用 || 吞掉 0 值） */
+export function parseNonNegativeIntStrict(raw: string, label: string): number {
+  const trimmed = raw.trim();
+  if (!trimmed || !/^\d+$/.test(trimmed)) {
+    throw new Error(`${label}必须为非负整数（如 0 或正整数）`);
+  }
+  const val = Number(trimmed);
+  if (!Number.isSafeInteger(val) || val < 0) {
+    throw new Error(`${label}超出合法安全整数范围`);
+  }
+  return val;
+}
+
+/** 严格解析 FLAT_UNIT 计费步长（1 ~ 1,000,000 正整数） */
+export function parseUnitStepStrict(raw: string): number {
+  const trimmed = raw.trim();
+  if (!trimmed || !/^\d+$/.test(trimmed)) {
+    throw new Error('计费步长须为 1 ~ 1,000,000 之间的正整数');
+  }
+  const val = Number(trimmed);
+  if (!Number.isSafeInteger(val) || val < 1 || val > 1_000_000) {
+    throw new Error('计费步长须为 1 ~ 1,000,000 之间的正整数');
+  }
+  return val;
+}
+
 /** 构造提交到后端的 costConfig 与 chargeConfig */
 export function buildPricingMeterConfigs(
   state: PricingMeterFormState,
@@ -111,30 +137,24 @@ export function buildPricingMeterConfigs(
           inputCachedPricePerMillionMicros: ctx.supportsPromptCache
             ? yuanStringToMicros(state.inputCachedYuan.trim() || '0')
             : 0,
-          cacheWritePricePerMillionMicros: ctx.supportsPromptCache
-            ? yuanStringToMicros(state.cacheWriteYuan.trim() || '0')
-            : 0,
           outputPricePerMillionMicros: ctx.hasOutputTokens ? yuanStringToMicros(state.outputYuan.trim()) : 0,
           ...(offPeakSchedule ? { offPeakSchedule } : {}),
         }
-      : buildFlatUnitCostConfig(state, ctx.editingMeter);
+      : buildFlatUnitCostConfig(state);
 
   const chargeConfig = buildChargeConfig(state, ctx);
   return { costConfig, chargeConfig };
 }
 
-function buildFlatUnitCostConfig(
-  state: PricingMeterFormState,
-  editingMeter: PricingMeterEntity | null,
-): PricingCostConfig {
+function buildFlatUnitCostConfig(state: PricingMeterFormState): PricingCostConfig {
   const parsedBasis = parsePriceBasisUnits(state.priceBasisText);
   if (!parsedBasis.ok) throw new Error(parsedBasis.error);
-  const existingFlat = editingMeter?.costConfig.mode === 'FLAT_UNIT' ? editingMeter.costConfig : null;
+  const unitStep = parseUnitStepStrict(state.unitStepText);
   return {
     mode: 'FLAT_UNIT',
     unitName: state.unitName.trim() || '次',
-    unitStep: existingFlat ? existingFlat.unitStep : 1,
-    roundingMode: existingFlat ? existingFlat.roundingMode : 'CEIL',
+    unitStep,
+    roundingMode: state.roundingMode,
     ...(parsedBasis.basis > 1 ? { priceBasisUnits: parsedBasis.basis } : {}),
     unitCostMicros: yuanStringToMicros(state.unitCostYuan.trim()),
   };
@@ -154,25 +174,40 @@ function buildChargeConfig(
   if (state.strategy === 'COST_MARKUP') {
     const parsedMarkup = parseMultiplierToMarkupBps(state.multiplierText, ctx.originalMarkupBps);
     if (!parsedMarkup.ok) throw new Error(parsedMarkup.error);
-    const benefitMode = ctx.supportsPromptCache ? state.offPeakBenefitMode : 'PLATFORM_ARBITRAGE';
     return {
       strategy: 'COST_MARKUP',
       markupBps: parsedMarkup.bps,
       pointFaceValueMicros: 10_000,
-      offPeakBenefitMode: benefitMode,
-      cacheBenefitMode: benefitMode,
+      offPeakBenefitMode: ctx.supportsPromptCache ? state.offPeakBenefitMode : 'PLATFORM_ARBITRAGE',
+      cacheBenefitMode: ctx.supportsPromptCache ? state.cacheBenefitMode : 'PLATFORM_ARBITRAGE',
     };
   }
   if (state.mode === 'LLM_TOKEN') {
-    const basePoints = Math.max(0, Number.parseInt(state.pointsPerUnit, 10) || 200);
+    const inputUncachedPointsPerMillion = parseNonNegativeIntStrict(
+      state.inputUncachedPointsPerMillion,
+      '百万未缓存输入固定扣分',
+    );
+    const outputPointsPerMillion = ctx.hasOutputTokens
+      ? parseNonNegativeIntStrict(state.outputPointsPerMillion, '百万输出固定扣分')
+      : 0;
+    const inputCachedPointsPerMillion = ctx.supportsPromptCache
+      ? parseNonNegativeIntStrict(state.inputCachedPointsPerMillion || '0', '百万缓存命中输入固定扣分')
+      : 0;
     return {
       strategy: 'FIXED_POINTS',
-      inputUncachedPointsPerMillion: basePoints,
-      outputPointsPerMillion: ctx.hasOutputTokens ? basePoints * 4 : 0,
+      inputUncachedPointsPerMillion,
+      inputCachedPointsPerMillion,
+      outputPointsPerMillion,
+      ...(ctx.supportsPromptCache
+        ? {
+            offPeakBenefitMode: state.offPeakBenefitMode,
+            cacheBenefitMode: state.cacheBenefitMode,
+          }
+        : {}),
     };
   }
   return {
     strategy: 'FIXED_POINTS',
-    pointsPerUnit: Math.max(0, Number.parseInt(state.pointsPerUnit, 10) || 1),
+    pointsPerUnit: parseNonNegativeIntStrict(state.pointsPerUnit, '每单位固定扣分'),
   };
 }

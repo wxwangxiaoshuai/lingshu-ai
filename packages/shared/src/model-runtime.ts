@@ -693,7 +693,7 @@ export interface ModelTypeManifest {
   readonly recommendedUnitName: string;
   /** 按词元计费时是否产生输出 Token（embedding / rerank 仅输入 Token） */
   readonly hasOutputTokens: boolean;
-  /** 按词元计费时是否支持 Prompt 缓存四维成本（仅 llm 支持） */
+  /** 按词元计费时是否支持前缀隐式缓存命中成本（仅 llm 支持） */
   readonly supportsPromptCache: boolean;
   readonly fields: readonly ModelConfigFieldManifest[];
 }
@@ -989,7 +989,7 @@ export const MODEL_PROTOCOL_MANIFEST: Record<ModelWireProtocol, ProtocolManifest
     serviceType: 'llm',
     groupLabel: '对话与多模态',
     label: 'Anthropic Messages',
-    description: 'Anthropic Claude 原生 Messages 协议，支持 Prompt 缓存控制。',
+    description: 'Anthropic Claude 原生 Messages 协议（统一采用隐式前缀缓存计量）。',
     allowedModelTypes: ['llm'],
     allowEmptyApiKey: false,
     supportsDiscovery: true,

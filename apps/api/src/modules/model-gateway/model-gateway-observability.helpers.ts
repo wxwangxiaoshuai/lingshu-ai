@@ -39,12 +39,11 @@ import {
 } from './model-gateway-bff.helpers.js';
 import { toPolicyAssetRef, toPolicyProfileRef } from './model-gateway-contract.helpers.js';
 
-/** 955 BR-08 ④：全 BigInt 零浮点计算提示词缓存净节省微元（扣除显式缓存写入溢价；未配价调用不计入） */
+/** 955 BR-08 ④ / 900：全 BigInt 零浮点计算隐式前缀缓存节省微元（未配价调用不计入） */
 export function computeCacheNetSavingsMicros(
   modelAggs: readonly {
     readonly modelKey: string;
     readonly cachedTokens: bigint;
-    readonly cacheWriteTokens: bigint;
     readonly callsWithCache: number;
   }[],
   metersMap: ReadonlyMap<string, PricingMeterEntity>,
@@ -53,7 +52,7 @@ export function computeCacheNetSavingsMicros(
   let pricedCalls = 0;
 
   for (const row of modelAggs) {
-    if (row.cachedTokens <= 0n && row.cacheWriteTokens <= 0n) continue;
+    if (row.cachedTokens <= 0n) continue;
     const meter = metersMap.get(row.modelKey);
     if (!meter || meter.status !== 'ACTIVE' || meter.costConfig.mode !== 'LLM_TOKEN') continue;
     const uncached = meter.costConfig.inputUncachedPricePerMillionMicros;
@@ -62,13 +61,9 @@ export function computeCacheNetSavingsMicros(
 
     const uncachedRate = BigInt(uncached);
     const cachedRate = BigInt(cached);
-    const writeRate = BigInt(meter.costConfig.cacheWritePricePerMillionMicros ?? uncached);
-
-    const readSaved = (row.cachedTokens * (uncachedRate - cachedRate)) / 1_000_000n;
-    const writePremiumRate = writeRate > uncachedRate ? writeRate - uncachedRate : 0n;
-    const writePenalty = (row.cacheWriteTokens * writePremiumRate) / 1_000_000n;
-
-    totalMicros += readSaved - writePenalty;
+    if (uncachedRate > cachedRate) {
+      totalMicros += (row.cachedTokens * (uncachedRate - cachedRate)) / 1_000_000n;
+    }
     pricedCalls += row.callsWithCache;
   }
 

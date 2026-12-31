@@ -176,7 +176,6 @@ export async function* executeStreamWithGovernance<T = string>(
                 mode: 'LLM_TOKEN',
                 inputUncachedTokens: plan.estimatedInputTokens,
                 inputCachedTokens: 0,
-                cacheWriteTokens: 0,
                 outputTokens: Math.max(
                   RUNTIME_HARD_CAPS.minOutputTokensForHoldFloor,
                   candidate.mergedParams.maxOutputTokens,
@@ -313,7 +312,6 @@ export async function* executeStreamWithGovernance<T = string>(
                   mode: 'LLM_TOKEN',
                   inputUncachedTokens: finalUsage.inputUncachedTokens,
                   inputCachedTokens: finalUsage.inputCachedTokens,
-                  cacheWriteTokens: finalUsage.cacheWriteTokens,
                   outputTokens: finalUsage.outputTokens,
                 },
               });
@@ -326,7 +324,6 @@ export async function* executeStreamWithGovernance<T = string>(
                   mode: 'LLM_TOKEN',
                   inputUncachedTokens: finalUsage.inputUncachedTokens,
                   inputCachedTokens: finalUsage.inputCachedTokens,
-                  cacheWriteTokens: finalUsage.cacheWriteTokens,
                   outputTokens: finalUsage.outputTokens,
                 },
               })),

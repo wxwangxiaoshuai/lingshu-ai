@@ -31,6 +31,8 @@ export interface AdminMarginSimulatorPanelProps {
   readonly mode: PricingMeterMode;
   /** 按词元计费时是否包含输出 Token（向量/重排仅输入 Token，缺省 true） */
   readonly hasOutputTokens?: boolean;
+  /** 按词元计费时是否支持前缀隐式缓存命中 */
+  readonly supportsPromptCache?: boolean;
   readonly freeOnFailure: boolean;
   readonly planDiscountBps: PlanDiscountBpsMap;
   readonly buildConfigs: () => {
@@ -43,10 +45,12 @@ export interface AdminMarginSimulatorPanelProps {
 /** 改价前实时毛利试算面板（FR-11 / COPY-10，严格对齐后端 MarginSimulationReport 契约） */
 export function AdminMarginSimulatorPanel(props: AdminMarginSimulatorPanelProps) {
   const hasOutputTokens = props.hasOutputTokens ?? true;
+  const supportsPromptCache = props.supportsPromptCache ?? false;
   const [simPlan, setSimPlan] = useState<PlanCode>('PRO');
   const [simThresholdPct, setSimThresholdPct] = useState('50');
   const [simSampleQty, setSimSampleQty] = useState('1');
   const [simInputTokens, setSimInputTokens] = useState('10000');
+  const [simCachedTokens, setSimCachedTokens] = useState('0');
   const [simOutputTokens, setSimOutputTokens] = useState('2000');
   const [simLoading, setSimLoading] = useState(false);
   const [simReport, setSimReport] = useState<MarginSimulationReportDto | null>(null);
@@ -56,7 +60,8 @@ export function AdminMarginSimulatorPanel(props: AdminMarginSimulatorPanelProps)
     setSimLoading(true);
     try {
       const { costConfig, chargeConfig } = props.buildConfigs();
-      const thresholdBps = Math.round((Number.parseFloat(simThresholdPct) || 50) * 100);
+      const parsedThreshold = Number.parseFloat(simThresholdPct);
+      const thresholdBps = Math.round((Number.isFinite(parsedThreshold) ? parsedThreshold : 50) * 100);
       const report = await adminBillingApi.simulateMargin({
         draftRule: {
           meterKey: props.meterKey.trim() || 'draft.meter',
@@ -70,8 +75,11 @@ export function AdminMarginSimulatorPanel(props: AdminMarginSimulatorPanelProps)
           props.mode === 'LLM_TOKEN'
             ? {
                 mode: 'LLM_TOKEN',
-                inputUncachedTokens: Math.max(1, Number.parseInt(simInputTokens, 10) || 10000),
-                outputTokens: hasOutputTokens ? Math.max(1, Number.parseInt(simOutputTokens, 10) || 2000) : 0,
+                inputUncachedTokens: Math.max(0, Number.parseInt(simInputTokens, 10) || 0),
+                ...(supportsPromptCache
+                  ? { inputCachedTokens: Math.max(0, Number.parseInt(simCachedTokens, 10) || 0) }
+                  : {}),
+                outputTokens: hasOutputTokens ? Math.max(0, Number.parseInt(simOutputTokens, 10) || 0) : 0,
               }
             : {
                 mode: 'FLAT_UNIT',
@@ -109,6 +117,7 @@ export function AdminMarginSimulatorPanel(props: AdminMarginSimulatorPanelProps)
               name="simThresholdPct"
               autoComplete="off"
               type="number"
+              min={0}
               value={simThresholdPct}
               onChange={(e) => setSimThresholdPct(e.target.value)}
             />
@@ -122,6 +131,8 @@ export function AdminMarginSimulatorPanel(props: AdminMarginSimulatorPanelProps)
                 name="simSampleQty"
                 autoComplete="off"
                 type="number"
+                min={1}
+                step={1}
                 value={simSampleQty}
                 onChange={(e) => setSimSampleQty(e.target.value)}
               />
@@ -129,26 +140,49 @@ export function AdminMarginSimulatorPanel(props: AdminMarginSimulatorPanelProps)
           </FormField>
         ) : (
           <>
-            <FormField label="输入 Tokens" id="sim-in-tok">
+            <FormField label="未缓存输入 Tokens" id="sim-in-tok">
               {(c) => (
                 <TextInput
                   {...c}
                   name="simInputTokens"
+                  inputMode="numeric"
                   autoComplete="off"
                   type="number"
+                  min={0}
+                  step={1}
                   value={simInputTokens}
                   onChange={(e) => setSimInputTokens(e.target.value)}
                 />
               )}
             </FormField>
+            {supportsPromptCache ? (
+              <FormField label="缓存命中 Tokens" id="sim-cached-tok">
+                {(c) => (
+                  <TextInput
+                    {...c}
+                    name="simCachedTokens"
+                    inputMode="numeric"
+                    autoComplete="off"
+                    type="number"
+                    min={0}
+                    step={1}
+                    value={simCachedTokens}
+                    onChange={(e) => setSimCachedTokens(e.target.value)}
+                  />
+                )}
+              </FormField>
+            ) : null}
             {hasOutputTokens ? (
               <FormField label="输出 Tokens" id="sim-out-tok">
                 {(c) => (
                   <TextInput
                     {...c}
                     name="simOutputTokens"
+                    inputMode="numeric"
                     autoComplete="off"
                     type="number"
+                    min={0}
+                    step={1}
                     value={simOutputTokens}
                     onChange={(e) => setSimOutputTokens(e.target.value)}
                   />
@@ -180,8 +214,8 @@ export function AdminMarginSimulatorPanel(props: AdminMarginSimulatorPanelProps)
                     <Text as="div" size="label" mono>¥{microsToYuanString(item.data.costCnyMicros)}</Text>
                   </div>
                   <div>
-                    <Text size="label" tone="muted">扣减能量点</Text>
-                    <Text as="div" size="label" mono>{item.data.points.toLocaleString()} 点</Text>
+                    <Text size="label" tone="muted">扣减积分</Text>
+                    <Text as="div" size="label" mono>{item.data.points.toLocaleString()} 分</Text>
                   </div>
                   <div>
                     <Text size="label" tone="muted">预估收入</Text>

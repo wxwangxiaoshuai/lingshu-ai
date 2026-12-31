@@ -40,8 +40,6 @@ import type { MergedParams } from './domain/param-merger.js';
 export interface ChatContentPartText {
   readonly type: 'text';
   readonly text: string;
-  /** 透传 Prompt 缓存提示（Anthropic 映射为 ephemeral cacheControl） */
-  readonly cacheable?: boolean;
 }
 
 export interface ChatContentPartImage {
@@ -80,7 +78,6 @@ export type ChatContentPart =
 export interface ChatMessage {
   readonly role: 'system' | 'user' | 'assistant' | 'tool';
   readonly content: string | readonly ChatContentPart[];
-  readonly cacheable?: boolean;
   readonly toolCallId?: string;
   /** F-01：assistant 历史消息中回传上一轮模型发出的工具调用列表 */
   readonly toolCalls?: readonly ChatToolCall[];

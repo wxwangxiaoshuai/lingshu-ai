@@ -22,7 +22,11 @@ import {
   type DesktopSlotSelector,
 } from '../agent-ops/desktop-slot-selector.js';
 import { evaluateKeywordHighPotential } from './domain/radar-scoring.js';
-import type { ViralHandsPort } from './ports.js';
+import { calculateUsageMetering } from '@lingshu/billing';
+import type { PricingService } from '../catalog-pricing/pricing.service.js';
+import type { MeteringService } from '../catalog-pricing/metering.service.js';
+import { toPricingMeterRuleSnapshot } from '../catalog-pricing/domain/catalog-pricing.types.js';
+import type { ViralCreditSettlementPort, ViralHandsPort } from './ports.js';
 
 export interface ViralDesktopHandsGatewayLike {
   sendDispatch(
@@ -370,5 +374,55 @@ export function createViralBenchmarkSweepExecutor(deps: {
       summaryText: `已完成 ${keywordMonitors.length} 个行业词与 ${accountMonitors.length} 个对标账号巡检（桌面派发 ${desktopDispatched} 项），新发现 ${newlyClaimedCount} 条高潜爆款`,
       bullets: newlyClaimedCount > 0 ? touchedHighPotential.slice(0, 3).map((i) => i.title) : [],
     };
+  };
+}
+
+/**
+ * 931/900 追爆中心统一计量结算适配器（apps/api 与 apps/agent-worker 共享，消除重复手写）：
+ * 实时读取 pricing_meters，支持改价、套餐折扣、真实 COGS 记录与 PLATFORM_ABSORBED 0 分跳过 Hold。
+ */
+export function createViralMeteringSettlementAdapter(deps: {
+  readonly pricingService: Pick<PricingService, 'getActiveMeterByKey'>;
+  readonly meteringService: Pick<MeteringService, 'estimateAndHold' | 'settleCommit' | 'releaseHold'>;
+}): ViralCreditSettlementPort {
+  return {
+    async estimatePoints(ctx, input) {
+      const rule = await deps.pricingService.getActiveMeterByKey(input.meterKey);
+      if (rule.chargeConfig.strategy === 'PLATFORM_ABSORBED') return 0;
+      const calc = calculateUsageMetering({
+        rule: toPricingMeterRuleSnapshot(rule),
+        usage: { mode: 'FLAT_UNIT', quantity: input.quantity ?? 1 },
+        occurredAt: new Date(),
+        planCode: ctx.entitlements?.planCode,
+      });
+      return calc.points;
+    },
+    async reserveHold(ctx, input) {
+      const rule = await deps.pricingService.getActiveMeterByKey(input.meterKey);
+      if (rule.chargeConfig.strategy === 'PLATFORM_ABSORBED') {
+        return { holdId: null };
+      }
+      const quantity = input.quantity ?? 1;
+      const held = await deps.meteringService.estimateAndHold(ctx, {
+        meterKey: input.meterKey,
+        estimatedUsage: { mode: 'FLAT_UNIT', quantity },
+        idempotencyKey: input.idempotencyKey,
+        bizRefId: input.idempotencyKey,
+      });
+      return { holdId: held.holdId };
+    },
+    async settleHold(ctx, input) {
+      await deps.meteringService.settleCommit(ctx, {
+        holdId: input.holdId as import('@lingshu/shared').HoldId,
+        actualUsage: { mode: 'FLAT_UNIT', quantity: input.quantity ?? 1 },
+      });
+    },
+    async releaseHold(ctx, input) {
+      await deps.meteringService.releaseHold(ctx, {
+        holdId: input.holdId as import('@lingshu/shared').HoldId,
+        failureReason: input.reason,
+        forceCancel: true,
+      });
+    },
   };
 }

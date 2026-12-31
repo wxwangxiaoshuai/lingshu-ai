@@ -44,6 +44,7 @@ describe('AdminMarginSimulatorPanel（真实 MarginSimulationReport 契约回归
       <AdminMarginSimulatorPanel
         meterKey="llm.deepseek.deepseek-chat"
         mode="LLM_TOKEN"
+        supportsPromptCache
         freeOnFailure
         planDiscountBps={{}}
         buildConfigs={() => ({
@@ -51,7 +52,6 @@ describe('AdminMarginSimulatorPanel（真实 MarginSimulationReport 契约回归
             mode: 'LLM_TOKEN',
             inputUncachedPricePerMillionMicros: 2_000_000,
             inputCachedPricePerMillionMicros: 0,
-            cacheWritePricePerMillionMicros: 0,
             outputPricePerMillionMicros: 8_000_000,
           },
           chargeConfig: {
@@ -66,10 +66,18 @@ describe('AdminMarginSimulatorPanel（真实 MarginSimulationReport 契约回归
       />,
     );
 
+    const simSpy = vi.spyOn(adminBillingApi, 'simulateMargin');
+    fireEvent.change(screen.getByLabelText('缓存命中 Tokens'), { target: { value: '5000' } });
     fireEvent.click(screen.getByRole('button', { name: '运行试算' }));
 
     await waitFor(() => {
-      expect(screen.getByText('120 点')).toBeTruthy();
+      expect(simSpy.mock.calls[0]?.[0].sampleUsage).toEqual({
+        mode: 'LLM_TOKEN',
+        inputUncachedTokens: 10000,
+        inputCachedTokens: 5000,
+        outputTokens: 2000,
+      });
+      expect(screen.getByText('120 分')).toBeTruthy();
       expect(screen.getByText('¥1.20')).toBeTruthy();
       expect(screen.getByText('66.67%')).toBeTruthy();
       expect(screen.getByText('30.00%')).toBeTruthy();

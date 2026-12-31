@@ -321,7 +321,8 @@ export function createSysRoutinePack(deps: SysRoutinePackDeps): SystemCapability
     requiredPermission: 'workspace.chat',
     isReadOnly: false,
     hitlLevel: 'L1_AUTO',
-    meterKey: 'agent.llm_step',
+    meterKey: null,
+    billingOwnership: 'DOWNSTREAM_SERVICE',
     timeoutMs: 25_000,
     retryable: false,
     async execute(ctx, args) {

@@ -117,6 +117,7 @@ import {
   createViralBenchmarkSweepExecutor,
   createViralDesktopDispatchAdapter,
   createViralDraftService,
+  createViralMeteringSettlementAdapter,
   createViralPublishService,
   createViralRadarService,
   createViralRoiService,
@@ -126,7 +127,7 @@ import {
   createGeoAnchorService,
   createGeoBusinessProfileReader,
   createGeoComplianceAdapter,
-  createGeoCreditPrecheckAdapter,createGeoCreditDeductAdapter,
+  createGeoCreditPrecheckAdapter,createGeoCreditDeductAdapter,createGeoMeteringCreditAdapter,
   createGeoDesktopDispatchAdapter,
   createGeoProbeService,
   createGeoSyndicateService,
@@ -714,7 +715,15 @@ export async function buildAgentWorkerApp(opts: BuildAgentWorkerAppOptions): Pro
     creditPrecheck: geoCreditPrecheck,
     // 开发环境默认 mock 搜索；仅生产且未配置检索时才关闭云端探测
     cloudSearch: geoCloudSearch,
-    creditDeduct:opts.creditService?createGeoCreditDeductAdapter(opts.creditService):undefined,
+    creditDeduct:
+      opts.pricingService && opts.meteringService
+        ? createGeoMeteringCreditAdapter({
+            pricingService: opts.pricingService,
+            meteringService: opts.meteringService,
+          })
+        : opts.creditService
+          ? createGeoCreditDeductAdapter(opts.creditService)
+          : undefined,
     profileReader: geoProfileReader,
     desktopDispatch: geoDesktopDispatch,
     logger,
@@ -874,32 +883,38 @@ export async function buildAgentWorkerApp(opts: BuildAgentWorkerAppOptions): Pro
         if (user.role !== 'tenant_owner' && user.storeId !== storeId) throw new Error('FORBIDDEN');
       },
     },
-    creditSettlement: opts.creditService
-      ? {
-          async reserveHold(tCtx, input) {
-            const res = await opts.creditService!.holdCredits(tCtx, {
-              meterKey: input.meterKey,
-              estimatedPoints: input.estimatedPoints,
-              bizRefId: input.idempotencyKey,
-              idempotencyKey: input.idempotencyKey,
-            });
-            return { holdId: res.holdId };
-          },
-          async settleHold(tCtx, input) {
-            await opts.creditService!.commitHold(tCtx, {
-              holdId: input.holdId as import('@lingshu/shared').HoldId,
-              actualPoints: input.actualPoints,
-              costCnyMicros: 0,
-            });
-          },
-          async releaseHold(tCtx, input) {
-            await opts.creditService!.releaseHold(tCtx, {
-              holdId: input.holdId as import('@lingshu/shared').HoldId,
-              reason: input.reason,
-            });
-          },
-        }
-      : undefined,
+    creditSettlement:
+      opts.pricingService && opts.meteringService
+        ? createViralMeteringSettlementAdapter({
+            pricingService: opts.pricingService,
+            meteringService: opts.meteringService,
+          })
+        : opts.creditService
+          ? {
+              async reserveHold(tCtx, input) {
+                const res = await opts.creditService!.holdCredits(tCtx, {
+                  meterKey: input.meterKey,
+                  estimatedPoints: input.estimatedPoints,
+                  bizRefId: input.idempotencyKey,
+                  idempotencyKey: input.idempotencyKey,
+                });
+                return { holdId: res.holdId };
+              },
+              async settleHold(tCtx, input) {
+                await opts.creditService!.commitHold(tCtx, {
+                  holdId: input.holdId as import('@lingshu/shared').HoldId,
+                  actualPoints: input.actualPoints,
+                  costCnyMicros: 0,
+                });
+              },
+              async releaseHold(tCtx, input) {
+                await opts.creditService!.releaseHold(tCtx, {
+                  holdId: input.holdId as import('@lingshu/shared').HoldId,
+                  reason: input.reason,
+                });
+              },
+            }
+          : undefined,
     leadRuleSync: createLeadAttributionRuleSyncService(),
     leadQuery: leadAttributionQueryPort,
   };

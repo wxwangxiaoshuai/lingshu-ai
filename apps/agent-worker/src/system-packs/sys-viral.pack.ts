@@ -80,7 +80,8 @@ export function createSysViralPack(deps: SysViralPackDeps = {}): SystemCapabilit
     }),
     requiredPermission: 'content.generate',
     isReadOnly: false,
-    meterKey: 'agent.llm_step',
+    meterKey: null,
+    billingOwnership: 'DOWNSTREAM_SERVICE',
     async execute(ctx, args) {
       if (!deps.feedAndDeconstruct) {
         throw AppError.of({
@@ -139,7 +140,8 @@ export function createSysViralPack(deps: SysViralPackDeps = {}): SystemCapabilit
     }),
     requiredPermission: 'content.generate',
     isReadOnly: false,
-    meterKey: 'agent.llm_step',
+    meterKey: null,
+    billingOwnership: 'DOWNSTREAM_SERVICE',
     async execute(ctx, args) {
       if (!deps.generateDrafts) {
         throw AppError.of({

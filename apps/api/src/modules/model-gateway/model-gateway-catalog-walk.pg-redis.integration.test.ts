@@ -50,7 +50,6 @@ const COST = {
   mode: 'LLM_TOKEN',
   inputUncachedPricePerMillionMicros: 2_000_000,
   inputCachedPricePerMillionMicros: 40_000,
-  cacheWritePricePerMillionMicros: 0,
   outputPricePerMillionMicros: 8_000_000,
 };
 const CHARGE = {

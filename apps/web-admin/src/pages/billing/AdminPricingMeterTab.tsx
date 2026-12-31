@@ -159,11 +159,20 @@ export function AdminPricingMeterTab(props: AdminPricingMeterTabProps) {
             );
           }
           if (row.chargeConfig.strategy === 'FIXED_POINTS') {
+            if (row.mode === 'LLM_TOKEN') {
+              const inPts = row.chargeConfig.inputUncachedPointsPerMillion ?? 0;
+              const outPts = row.chargeConfig.outputPointsPerMillion ?? 0;
+              return (
+                <Text size="label" mono>
+                  {CHARGING_STRATEGY_LABELS.FIXED_POINTS} · {inPts}/{outPts} 分/百万
+                </Text>
+              );
+            }
             return (
               <Text size="label">
                 {CHARGING_STRATEGY_LABELS.FIXED_POINTS}
                 {row.chargeConfig.pointsPerUnit !== undefined
-                  ? ` · ${row.chargeConfig.pointsPerUnit} 点`
+                  ? ` · ${row.chargeConfig.pointsPerUnit} 分`
                   : ''}
               </Text>
             );

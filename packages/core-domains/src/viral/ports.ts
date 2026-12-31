@@ -162,15 +162,29 @@ export interface ViralActorVerifierPort {
   ): Promise<void>;
 }
 
-/** 978 积分预冻结/结算/释放可选端口（生产环境接入 CreditService，单测可省略） */
+/** 978/985 积分预冻结/结算/释放可选端口（生产环境接入 createViralMeteringSettlementAdapter，单测可省略） */
 export interface ViralCreditSettlementPort {
+  estimatePoints?(
+    ctx: TenantContext,
+    input: { readonly meterKey: string; readonly quantity?: number },
+  ): Promise<number>;
   reserveHold(
     ctx: TenantContext,
-    input: { readonly meterKey: string; readonly estimatedPoints: number; readonly idempotencyKey: string },
-  ): Promise<{ readonly holdId: string }>;
+    input: {
+      readonly meterKey: string;
+      readonly estimatedPoints: number;
+      readonly quantity?: number;
+      readonly idempotencyKey: string;
+    },
+  ): Promise<{ readonly holdId: string | null }>;
   settleHold(
     ctx: TenantContext,
-    input: { readonly holdId: string; readonly actualPoints: number; readonly idempotencyKey: string },
+    input: {
+      readonly holdId: string;
+      readonly actualPoints: number;
+      readonly quantity?: number;
+      readonly idempotencyKey: string;
+    },
   ): Promise<void>;
   releaseHold(
     ctx: TenantContext,

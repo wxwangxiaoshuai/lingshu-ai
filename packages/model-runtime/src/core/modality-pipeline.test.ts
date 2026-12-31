@@ -411,7 +411,7 @@ describe('Feature 978: 四大多模态原语、聚合结算与 kb_ingest 分档�
         pages: [{ pageNumber: 1, content: '# 标题' }],
         pageCount: 1,
         engineType: 'paddleocr' as const,
-        tokenUsage: { inputUncachedTokens: 0, inputCachedTokens: 0, cacheWriteTokens: 0, outputTokens: 0, reasoningTokens: 0 },
+        tokenUsage: { inputUncachedTokens: 0, inputCachedTokens: 0, outputTokens: 0, reasoningTokens: 0 },
       })),
     });
 
@@ -448,7 +448,7 @@ describe('Feature 978: 四大多模态原语、聚合结算与 kb_ingest 分档�
       check: vi.fn(async () => ({
         categories: [{ category: 'illegal' as const, label: '违法违规', scoreBps: 8500, flagged: true }],
         reasonSummary: '命中违禁内容',
-        tokenUsage: { inputUncachedTokens: 0, inputCachedTokens: 0, cacheWriteTokens: 0, outputTokens: 0, reasoningTokens: 0 },
+        tokenUsage: { inputUncachedTokens: 0, inputCachedTokens: 0, outputTokens: 0, reasoningTokens: 0 },
       })),
     });
     const res = await modBlock.check(tenantCtx, {
@@ -501,7 +501,7 @@ describe('Feature 978: 四大多模态原语、聚合结算与 kb_ingest 分档�
       generateText: vi.fn(async () => ({
         text: '抱歉，我无法处理该高危违规请求。',
         toolCalls: [],
-        usage: { inputUncachedTokens: 10, inputCachedTokens: 0, cacheWriteTokens: 0, outputTokens: 12, reasoningTokens: 0 },
+        usage: { inputUncachedTokens: 10, inputCachedTokens: 0, outputTokens: 12, reasoningTokens: 0 },
       })),
       async *streamText() {
         yield { type: 'text-delta', delta: '' };
@@ -533,7 +533,7 @@ describe('Feature 978: 四大多模态原语、聚合结算与 kb_ingest 分档�
       generateText: vi.fn(async () => ({
         text: '{"categories":[{"category":"porn","scoreBps":1}],"reasonSummary":"极低风险"}',
         toolCalls: [],
-        usage: { inputUncachedTokens: 10, inputCachedTokens: 0, cacheWriteTokens: 0, outputTokens: 20, reasoningTokens: 0 },
+        usage: { inputUncachedTokens: 10, inputCachedTokens: 0, outputTokens: 20, reasoningTokens: 0 },
       })),
       async *streamText() {
         yield { type: 'text-delta', delta: '' };
@@ -577,7 +577,7 @@ describe('Feature 978: 四大多模态原语、聚合结算与 kb_ingest 分档�
       pages: [{ pageNumber: 1, content: '# 已完成解析' }],
       pageCount: 1,
       engineType: 'paddleocr' as const,
-      tokenUsage: { inputUncachedTokens: 0, inputCachedTokens: 0, cacheWriteTokens: 0, outputTokens: 0, reasoningTokens: 0 },
+      tokenUsage: { inputUncachedTokens: 0, inputCachedTokens: 0, outputTokens: 0, reasoningTokens: 0 },
     }));
     const ocr = createOcrCapability(deps, { parse: parseSpy });
 
@@ -648,7 +648,7 @@ describe('Feature 978: 四大多模态原语、聚合结算与 kb_ingest 分档�
         categories: [],
         reasonSummary: '合规放行',
         flatUnits: 1,
-        tokenUsage: { inputUncachedTokens: 0, inputCachedTokens: 0, cacheWriteTokens: 0, outputTokens: 0, reasoningTokens: 0 },
+        tokenUsage: { inputUncachedTokens: 0, inputCachedTokens: 0, outputTokens: 0, reasoningTokens: 0 },
       })),
     });
 

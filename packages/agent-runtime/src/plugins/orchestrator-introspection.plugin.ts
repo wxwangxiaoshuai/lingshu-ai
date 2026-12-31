@@ -93,7 +93,7 @@ export function formatDynamicPulseTailHint(
 /**
  * 动静分离全局自省插件（FR-02 / D2）：
  * - 仅对 AI 总管家（orchestrator）生效，专项员工零注入；
- * - 静态层写入 pluginCtx.systemPromptExtras（Layer 3，cacheable）；
+ * - 静态层写入 pluginCtx.systemPromptExtras（Layer 3，稳定前缀可命中隐式缓存）；
  * - 动态脉搏写入 pluginCtx.dynamicTailHints（Layer 5，零破坏 stablePrefixHash）。
  */
 export function createOrchestratorIntrospectionPlugin(deps: {

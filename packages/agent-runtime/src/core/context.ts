@@ -131,7 +131,7 @@ export function assembleFiveLayerMessages(input: FiveLayerAssembleInput): FiveLa
 
   return {
     messages: [
-      { role: 'system', content: stableSystemContent, cacheable: true },
+      { role: 'system', content: stableSystemContent },
       ...input.historyMessages,
       userMessage,
     ],

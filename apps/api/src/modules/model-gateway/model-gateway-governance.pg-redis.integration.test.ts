@@ -144,7 +144,6 @@ describe('Model Gateway Governance (SQL 聚合 / Canary 切主 / 会话对账 / 
             fallbackTraceJson: [{ attempt: 1, modelKey: modelKeyA, status: 'SUCCEEDED' as const }],
             inputUncachedTokens: 1_000,
             inputCachedTokens: 3_000,
-            cacheWriteTokens: 500,
             outputTokens: 200,
             reasoningTokens: 0,
             ttftMs: 400,
@@ -180,7 +179,6 @@ describe('Model Gateway Governance (SQL 聚合 / Canary 切主 / 会话对账 / 
             fallbackTraceJson: [{ attempt: 1, modelKey: modelKeyA, status: 'SUCCEEDED' as const }],
             inputUncachedTokens: 1_000,
             inputCachedTokens: 1_000,
-            cacheWriteTokens: 0,
             outputTokens: 100,
             reasoningTokens: 0,
             ttftMs: 600,
@@ -219,7 +217,6 @@ describe('Model Gateway Governance (SQL 聚合 / Canary 切主 / 会话对账 / 
             ],
             inputUncachedTokens: 500,
             inputCachedTokens: 500,
-            cacheWriteTokens: 0,
             outputTokens: 100,
             reasoningTokens: 0,
             ttftMs: 500,
@@ -304,7 +301,6 @@ describe('Model Gateway Governance (SQL 聚合 / Canary 切主 / 会话对账 / 
                   mode: 'LLM_TOKEN',
                   inputUncachedPricePerMillionMicros: 2_000_000,
                   inputCachedPricePerMillionMicros: 500_000,
-                  cacheWritePricePerMillionMicros: 2_500_000,
                   outputPricePerMillionMicros: 8_000_000,
                 },
               } as never,
@@ -325,8 +321,8 @@ describe('Model Gateway Governance (SQL 聚合 / Canary 切主 / 会话对账 / 
       expect(overview.experienceKpis.stickyEligibleCalls).toBe(2);
       expect(overview.experienceKpis.stickyHitRateBps).toBe(5_000);
       expect(overview.experienceKpis.cacheHitRateBps).toBeGreaterThan(6_000);
-      // 4500 cached * (2M - 0.5M) / 1M = 6750; write penalty = 500 * (2.5M - 2M) / 1M = 250; net = 6500 micros
-      expect(overview.experienceKpis.cacheNetSavingsMicros).toBe(6_500);
+      // 隐式前缀缓存节省：4500 cached * (2M - 0.5M) / 1M = 6750 micros
+      expect(overview.experienceKpis.cacheNetSavingsMicros).toBe(6_750);
       expect(overview.governance.jevObservability.totalCalls).toBe(2);
       expect(overview.governance.jevObservability.fallbackCalls).toBe(1);
       expect(overview.governance.jevObservability.p95LatencyMs).toBeGreaterThanOrEqual(700);
@@ -423,7 +419,6 @@ describe('Model Gateway Governance (SQL 聚合 / Canary 切主 / 会话对账 / 
           fallbackTraceJson: [{ attempt: 1, modelKey: modelKeyA, status: 'FAILED' }],
           inputUncachedTokens: 10,
           inputCachedTokens: 0,
-          cacheWriteTokens: 0,
           outputTokens: 0,
           reasoningTokens: 0,
           ttftMs: null,

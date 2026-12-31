@@ -98,7 +98,6 @@ function toDefaultLlmUsage(usage: NormalizedTokenUsage): MeteringUsageInput {
     mode: 'LLM_TOKEN',
     inputUncachedTokens: usage.inputUncachedTokens,
     inputCachedTokens: usage.inputCachedTokens,
-    cacheWriteTokens: usage.cacheWriteTokens,
     outputTokens: usage.outputTokens,
   };
 }
@@ -224,7 +223,6 @@ export async function cleanupUnsettledHold(input: {
           mode: 'LLM_TOKEN',
           inputUncachedTokens: input.estimatedInputTokens,
           inputCachedTokens: 0,
-          cacheWriteTokens: 0,
           outputTokens: estOutputTokens,
         };
   const settled = await input.billingPort
@@ -446,7 +444,6 @@ export async function executeSyncWithGovernance<T>(
                   mode: 'LLM_TOKEN',
                   inputUncachedTokens: plan.estimatedInputTokens,
                   inputCachedTokens: 0,
-                  cacheWriteTokens: 0,
                   outputTokens: Math.max(
                     RUNTIME_HARD_CAPS.minOutputTokensForHoldFloor,
                     candidate.mergedParams.maxOutputTokens,

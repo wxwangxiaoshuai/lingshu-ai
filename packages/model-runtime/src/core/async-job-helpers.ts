@@ -422,7 +422,6 @@ export async function finalizeJobAsTerminal(
         fallbackTraceJson: updated.fallbackTraceJson ?? [],
         inputUncachedTokens: 0,
         inputCachedTokens: 0,
-        cacheWriteTokens: 0,
         outputTokens: 0,
         reasoningTokens: 0,
         totalLatencyMs,

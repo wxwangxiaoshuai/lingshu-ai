@@ -121,7 +121,8 @@ export function createSysGeoPack(deps: SysGeoPackDeps): SystemCapabilityPack {
     hitlLevel: 'L1_AUTO',
     minPlanCode: 'LITE',
     requiredPermission: 'content.generate',
-    meterKey: 'agent.llm_step',
+    meterKey: null,
+    billingOwnership: 'DOWNSTREAM_SERVICE',
     async execute(ctx, args) {
       if (!deps.probeService) return { ok: false, error: 'GEO 服务未装配' };
       if (args.probeMode === 'DESKTOP_REAL') {
@@ -162,7 +163,8 @@ export function createSysGeoPack(deps: SysGeoPackDeps): SystemCapabilityPack {
     hitlLevel: 'L1_AUTO',
     minPlanCode: 'TRIAL',
     requiredPermission: 'content.generate',
-    meterKey: 'agent.llm_step',
+    meterKey: null,
+    billingOwnership: 'DOWNSTREAM_SERVICE',
     async execute(ctx, args) {
       if (!deps.syndicateService) return { ok: false, error: 'GEO 服务未装配' };
       const res = await deps.syndicateService.generateDraft(ctx, args);

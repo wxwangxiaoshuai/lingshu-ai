@@ -473,9 +473,14 @@ export function createGeoProbeService(deps: GeoProbeServiceDeps) {
         };
       }
 
-      // 非 TRIAL 付费首诊先只读预检积分（逾额预校验最前置）
+      // 非 TRIAL 付费首诊先只读预检积分（逾额预校验最前置，动态读 pricing_meters 并传完整 ctx 校验退款暂停桶）
       if (sub.planCode !== 'TRIAL' && deps.creditPrecheck) {
-        await deps.creditPrecheck.assertSufficientPoints(ctx.tenantId, CLOUD_PROBE_POINTS_PER_KEYWORD*3);
+        const requiredPoints = deps.creditDeduct?.estimateCloudProbePoints
+          ? await deps.creditDeduct.estimateCloudProbePoints(ctx, 3)
+          : CLOUD_PROBE_POINTS_PER_KEYWORD * 3;
+        if (requiredPoints > 0) {
+          await deps.creditPrecheck.assertSufficientPoints(ctx, requiredPoints);
+        }
       }
 
       // 事务外先执行云端公开检索（避免在 DB 事务内等待外部网络）
@@ -597,8 +602,29 @@ export function createGeoProbeService(deps: GeoProbeServiceDeps) {
         }
       }
 
-      if(sub.planCode!=='TRIAL'&&searchByKeyword.size&&deps.creditDeduct){
-        await deps.creditDeduct.chargeCloudProbePoints(ctx,{points:searchByKeyword.size*CLOUD_PROBE_POINTS_PER_KEYWORD,keywordCount:searchByKeyword.size,idempotencyKey:'geo_cold:'+result.run.id});
+      if (sub.planCode !== 'TRIAL' && searchByKeyword.size && deps.creditDeduct) {
+        try {
+          await deps.creditDeduct.chargeCloudProbePoints(ctx, {
+            keywordCount: searchByKeyword.size,
+            idempotencyKey: `geo_cold:${result.run.id}`,
+          });
+        } catch (err) {
+          deps.logger?.warn({ err, tenantId: ctx.tenantId, probeRunId: result.run.id }, '冷启动云端快检扣费失败，已闭合探针终态');
+          await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+            for (const r of result.results) {
+              await geoProbeRepository.markProbeResultTerminal(tx, ctx.tenantId, r.id as GeoProbeResultId, {
+                status: 'FAILED',
+                brandMentioned: null,
+                brandRank: null,
+                answerSummary: '积分扣减失败，本次快检未完成，请核对积分余额后重试。',
+                citedDomains: [],
+                citedUrlsJson: [],
+              });
+            }
+            await geoProbeRepository.updateProbeRunStatus(tx, ctx.tenantId, result.run.id as GeoProbeRunId, 'FAILED');
+          });
+          throw err;
+        }
       }
       let mentionedCount = 0;
       await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
@@ -688,11 +714,13 @@ export function createGeoProbeService(deps: GeoProbeServiceDeps) {
         return reserved;
       }
 
-      // CLOUD_LIGHT：最前置只读积分预检
+      // CLOUD_LIGHT：最前置只读积分预检（动态读 pricing_meters 并传完整 ctx 校验冻结与退款暂停桶）
       if(sub.planCode==='TRIAL')throw new AppError({code:'GEO_TRIAL_DIAGNOSIS_EXHAUSTED',httpStatus:403,message:'体验版仅支持首诊'});
-      const requiredPoints = input.keywordIds.length * CLOUD_PROBE_POINTS_PER_KEYWORD;
-      if (deps.creditPrecheck) {
-        await deps.creditPrecheck.assertSufficientPoints(ctx.tenantId, requiredPoints);
+      const requiredPoints = deps.creditDeduct?.estimateCloudProbePoints
+        ? await deps.creditDeduct.estimateCloudProbePoints(ctx, input.keywordIds.length)
+        : input.keywordIds.length * CLOUD_PROBE_POINTS_PER_KEYWORD;
+      if (deps.creditPrecheck && requiredPoints > 0) {
+        await deps.creditPrecheck.assertSufficientPoints(ctx, requiredPoints);
       }
       if(!deps.cloudSearch)throw new AppError({code:'RESOURCE_CONFLICT',httpStatus:409,message:'云端检索暂不可用，请稍后重试'});
       const { run, results, deduped } = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
@@ -751,7 +779,30 @@ export function createGeoProbeService(deps: GeoProbeServiceDeps) {
         }
       }
 
-      if(cloudOutputs.size&&deps.creditDeduct)await deps.creditDeduct.chargeCloudProbePoints(ctx,{points:cloudOutputs.size*CLOUD_PROBE_POINTS_PER_KEYWORD,keywordCount:cloudOutputs.size,idempotencyKey:'geo_cloud_probe:'+run.id});
+      if (cloudOutputs.size && deps.creditDeduct) {
+        try {
+          await deps.creditDeduct.chargeCloudProbePoints(ctx, {
+            keywordCount: cloudOutputs.size,
+            idempotencyKey: `geo_cloud_probe:${run.id}`,
+          });
+        } catch (err) {
+          deps.logger?.warn({ err, tenantId: ctx.tenantId, probeRunId: run.id }, '云端快检扣费失败，已闭合探针终态');
+          await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+            for (const r of results) {
+              await geoProbeRepository.markProbeResultTerminal(tx, ctx.tenantId, r.id as GeoProbeResultId, {
+                status: 'FAILED',
+                brandMentioned: null,
+                brandRank: null,
+                answerSummary: '积分扣减失败，本次快检未完成，请核对积分余额后重试。',
+                citedDomains: [],
+                citedUrlsJson: [],
+              });
+            }
+            await geoProbeRepository.updateProbeRunStatus(tx, ctx.tenantId, run.id as GeoProbeRunId, 'FAILED');
+          });
+          throw err;
+        }
+      }
       await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
         for (const r of results) {
           const hit = cloudOutputs.get(r.id);

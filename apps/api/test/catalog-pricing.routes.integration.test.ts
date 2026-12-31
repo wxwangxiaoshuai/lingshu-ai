@@ -162,7 +162,6 @@ describe('985 双端 HTTP 路由权限、脱敏、毛利试算与只读试算集
               mode: 'LLM_TOKEN',
               inputUncachedPricePerMillionMicros: 2_000_000,
               inputCachedPricePerMillionMicros: 40_000,
-              cacheWritePricePerMillionMicros: 0,
               outputPricePerMillionMicros: 8_000_000,
             },
             chargeConfig: {
@@ -232,7 +231,6 @@ describe('985 双端 HTTP 路由权限、脱敏、毛利试算与只读试算集
             mode: 'LLM_TOKEN',
             inputUncachedPricePerMillionMicros: 1_000,
             inputCachedPricePerMillionMicros: 0,
-            cacheWritePricePerMillionMicros: 0,
             outputPricePerMillionMicros: 1_000,
             offPeakSchedule: {
               enabled: true,

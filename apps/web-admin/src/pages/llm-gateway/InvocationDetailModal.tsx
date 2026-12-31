@@ -14,7 +14,7 @@ function formatModelDisplayName(modelKey: string): string {
   return modelKey.split('.').slice(2).join('.') || modelKey;
 }
 
-/** 640px 调用观测详情弹窗：展示路由切换轨（仅策略/多候选模式）、四维 Token 与脱敏正文摘要 */
+/** 640px 调用观测详情弹窗：展示路由切换轨（仅策略/多候选模式）、三维计费 Token 与深度思考 Token 及脱敏摘要 */
 export function InvocationDetailModal({
   invocationId,
   onClose,
@@ -144,47 +144,21 @@ export function InvocationDetailModal({
 
             {/* 955 FR-08：链路追踪标识与一键复制 */}
             <Surface tone="plain" border="hairline" padding="sm" radius="md" className="flex flex-wrap items-center gap-2">
-              <Button
-                type="button"
-                variant="text"
-                size="sm"
-                onClick={() => {
-                  void navigator.clipboard?.writeText(detail.traceId);
-                  toast.success('已复制链路 ID');
-                }}
-              >
+              <Button type="button" variant="text" size="sm" onClick={() => { void navigator.clipboard?.writeText(detail.traceId); toast.success('已复制链路 ID'); }}>
                 复制 traceId
               </Button>
               {detail.agentTraceJson?.sessionId ? (
-                <Button
-                  type="button"
-                  variant="text"
-                  size="sm"
-                  onClick={() => {
-                    void navigator.clipboard?.writeText(detail.agentTraceJson!.sessionId);
-                    toast.success('已复制会话 ID');
-                  }}
-                >
+                <Button type="button" variant="text" size="sm" onClick={() => { void navigator.clipboard?.writeText(detail.agentTraceJson!.sessionId); toast.success('已复制会话 ID'); }}>
                   复制 sessionId ({detail.agentTraceJson.sessionId.slice(0, 12)}…)
                 </Button>
               ) : null}
               {detail.agentTraceJson?.turnId ? (
-                <Button
-                  type="button"
-                  variant="text"
-                  size="sm"
-                  onClick={() => {
-                    void navigator.clipboard?.writeText(detail.agentTraceJson!.turnId!);
-                    toast.success('已复制轮次 ID');
-                  }}
-                >
+                <Button type="button" variant="text" size="sm" onClick={() => { void navigator.clipboard?.writeText(detail.agentTraceJson!.turnId!); toast.success('已复制轮次 ID'); }}>
                   复制 turnId ({detail.agentTraceJson.turnId.slice(0, 12)}…)
                 </Button>
               ) : null}
               {detail.agentTraceJson?.stepSeq !== undefined ? (
-                <Text size="label" tone="muted" mono>
-                  stepSeq #{detail.agentTraceJson.stepSeq}
-                </Text>
+                <Text size="label" tone="muted" mono>stepSeq #{detail.agentTraceJson.stepSeq}</Text>
               ) : null}
             </Surface>
 
@@ -230,10 +204,6 @@ export function InvocationDetailModal({
                 <div><Text mono weight="semibold">{detail.inputCachedTokens.toLocaleString()}</Text></div>
               </div>
               <div>
-                <Text size="label" tone="muted">缓存写入</Text>
-                <div><Text mono weight="semibold">{detail.cacheWriteTokens.toLocaleString()}</Text></div>
-              </div>
-              <div>
                 <Text size="label" tone="muted">输出 Token</Text>
                 <div><Text mono weight="semibold">{detail.outputTokens.toLocaleString()}</Text></div>
               </div>
@@ -245,7 +215,7 @@ export function InvocationDetailModal({
                 <Text size="label" tone="muted">首字 / 总耗时</Text>
                 <div>
                   <Text mono weight="semibold">
-                    {detail.ttftMs !== null ? detail.ttftMs : '—'} / {detail.totalLatencyMs} ms
+                    {detail.ttftMs !== null ? detail.ttftMs.toLocaleString() : '—'} / {detail.totalLatencyMs.toLocaleString()} ms
                   </Text>
                 </div>
               </div>
@@ -255,7 +225,7 @@ export function InvocationDetailModal({
               </div>
               <div>
                 <Text size="label" tone="muted">
-                  {detail.billingMode === 'AGGREGATED_SUB_CALL' ? '折算归因积分' : '实扣能量点'}
+                  {detail.billingMode === 'AGGREGATED_SUB_CALL' ? '折算归因积分' : '实扣积分'}
                 </Text>
                 <div>
                   <Text mono weight="semibold">

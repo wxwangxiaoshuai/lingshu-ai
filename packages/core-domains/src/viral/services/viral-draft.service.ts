@@ -118,24 +118,31 @@ export function createViralDraftService(deps: ViralCoreDeps) {
         throw AppError.validation({ referenceText: ['请粘贴参考口播或图文正文'] });
       }
 
-      // 2. 最前置只读余额预检（零外调、零抓取、零 Hold，AC-03/16）
-      const availablePoints = await deps.creditGate.getSpendablePoints(ctx);
-      if (availablePoints < ESTIMATED_FEED_DECONSTRUCT_POINTS) {
-        throw AppError.of({
-          code: 'BILLING_INSUFFICIENT_CREDITS',
-          httpStatus: 402,
-          message: `当前可用积分不足（本次拆解预计需 ${ESTIMATED_FEED_DECONSTRUCT_POINTS} 积分，可用 ${availablePoints} 积分）`,
-        });
+      // 2. 最前置只读余额预检（动态读 pricing_meters.viral.deconstruct，零外调、零抓取、零 Hold，AC-03/16）
+      const requiredFeedPoints = deps.creditSettlement?.estimatePoints
+        ? await deps.creditSettlement.estimatePoints(ctx, { meterKey: 'viral.deconstruct', quantity: 1 })
+        : ESTIMATED_FEED_DECONSTRUCT_POINTS;
+      if (requiredFeedPoints > 0) {
+        const availablePoints = await deps.creditGate.getSpendablePoints(ctx);
+        if (availablePoints < requiredFeedPoints) {
+          throw AppError.of({
+            code: 'BILLING_INSUFFICIENT_CREDITS',
+            httpStatus: 402,
+            message: `当前可用积分不足（本次拆解预计需 ${requiredFeedPoints} 积分，可用 ${availablePoints} 积分）`,
+          });
+        }
       }
 
-      // 3. 978 积分预冻结（可选端口：生产环境接入 CreditService，异常时释放 Hold）
-      const hold = deps.creditSettlement
-        ? await deps.creditSettlement.reserveHold(ctx, {
-            meterKey: 'viral_deconstruct',
-            estimatedPoints: ESTIMATED_FEED_DECONSTRUCT_POINTS,
-            idempotencyKey: `viral_feed_hold:${body.idempotencyKey}`,
-          })
-        : null;
+      // 3. 985 积分预冻结（PLATFORM_ABSORBED 时 holdId 为 null，异常时释放 Hold）
+      const hold =
+        requiredFeedPoints > 0 && deps.creditSettlement
+          ? await deps.creditSettlement.reserveHold(ctx, {
+              meterKey: 'viral.deconstruct',
+              estimatedPoints: requiredFeedPoints,
+              quantity: 1,
+              idempotencyKey: `viral_feed_hold:${body.idempotencyKey}`,
+            })
+          : null;
 
       const taskId = IdFactory.viralTask();
       const rawSnippet = (body.referenceText ?? body.referenceLink ?? '').trim();
@@ -157,6 +164,7 @@ export function createViralDraftService(deps: ViralCoreDeps) {
             ? `截图灵感拆解（${body.imageFileIds?.length ?? 0} 张）`
             : `口播拆解 · ${(body.referenceText ?? '').slice(0, 28)}`);
 
+      let feedPersisted = false;
       try {
         const task = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
           await deps.actorVerifier.assertActorAndTenantActiveInTx(tx, ctx, storeId, ['content.generate']);
@@ -197,16 +205,18 @@ export function createViralDraftService(deps: ViralCoreDeps) {
           }
           return created;
         });
-        if (hold && deps.creditSettlement) {
+        feedPersisted = true;
+        if (hold?.holdId && deps.creditSettlement) {
           await deps.creditSettlement.settleHold(ctx, {
             holdId: hold.holdId,
-            actualPoints: ESTIMATED_FEED_DECONSTRUCT_POINTS,
+            actualPoints: requiredFeedPoints,
+            quantity: 1,
             idempotencyKey: `viral_feed_settle:${body.idempotencyKey}`,
           });
         }
         return task;
       } catch (err) {
-        if (hold && deps.creditSettlement) {
+        if (!feedPersisted && hold?.holdId && deps.creditSettlement) {
           await deps.creditSettlement.releaseHold(ctx, { holdId: hold.holdId, reason: 'FEED_FAILED' });
         }
         throw err;
@@ -216,23 +226,31 @@ export function createViralDraftService(deps: ViralCoreDeps) {
     /** POST /tasks/:id/generate：最前置余额预检 -> 978 Hold -> 生成多平台差异化草稿 + 980 初检 + BR-16 差异化校验 */
     async generateDrafts(ctx: TenantContext, taskId: ViralTaskId, body: GenerateViralDraftsBody) {
       assertPermission(ctx, 'content.generate');
-      const availablePoints = await deps.creditGate.getSpendablePoints(ctx);
-      if (availablePoints < ESTIMATED_GENERATE_DRAFT_POINTS) {
-        throw AppError.of({
-          code: 'BILLING_INSUFFICIENT_CREDITS',
-          httpStatus: 402,
-          message: `当前可用积分不足（本次生成预计需 ${ESTIMATED_GENERATE_DRAFT_POINTS} 积分，可用 ${availablePoints} 积分）`,
-        });
+      const requiredGenPoints = deps.creditSettlement?.estimatePoints
+        ? await deps.creditSettlement.estimatePoints(ctx, { meterKey: 'viral.draft_generate', quantity: 1 })
+        : ESTIMATED_GENERATE_DRAFT_POINTS;
+      if (requiredGenPoints > 0) {
+        const availablePoints = await deps.creditGate.getSpendablePoints(ctx);
+        if (availablePoints < requiredGenPoints) {
+          throw AppError.of({
+            code: 'BILLING_INSUFFICIENT_CREDITS',
+            httpStatus: 402,
+            message: `当前可用积分不足（本次生成预计需 ${requiredGenPoints} 积分，可用 ${availablePoints} 积分）`,
+          });
+        }
       }
 
-      const hold = deps.creditSettlement
-        ? await deps.creditSettlement.reserveHold(ctx, {
-            meterKey: 'viral_draft_generate',
-            estimatedPoints: ESTIMATED_GENERATE_DRAFT_POINTS,
-            idempotencyKey: `viral_gen_hold:${body.idempotencyKey}`,
-          })
-        : null;
+      const hold =
+        requiredGenPoints > 0 && deps.creditSettlement
+          ? await deps.creditSettlement.reserveHold(ctx, {
+              meterKey: 'viral.draft_generate',
+              estimatedPoints: requiredGenPoints,
+              quantity: 1,
+              idempotencyKey: `viral_gen_hold:${body.idempotencyKey}`,
+            })
+          : null;
 
+      let draftsPersisted = false;
       try {
         const result = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
           const task = await viralRepository.findTaskById(tx, ctx.tenantId, taskId);
@@ -335,17 +353,19 @@ export function createViralDraftService(deps: ViralCoreDeps) {
           await viralRepository.updateTask(tx, ctx.tenantId, taskId, { status: 'READY' });
           return { taskId, drafts: refreshedDrafts };
         });
+        draftsPersisted = true;
 
-        if (hold && deps.creditSettlement) {
+        if (hold?.holdId && deps.creditSettlement) {
           await deps.creditSettlement.settleHold(ctx, {
             holdId: hold.holdId,
-            actualPoints: ESTIMATED_GENERATE_DRAFT_POINTS,
+            actualPoints: requiredGenPoints,
+            quantity: 1,
             idempotencyKey: `viral_gen_settle:${body.idempotencyKey}`,
           });
         }
         return result;
       } catch (err) {
-        if (hold && deps.creditSettlement) {
+        if (!draftsPersisted && hold?.holdId && deps.creditSettlement) {
           await deps.creditSettlement.releaseHold(ctx, { holdId: hold.holdId, reason: 'GENERATE_FAILED' });
         }
         throw err;
@@ -529,8 +549,8 @@ export function createViralDraftService(deps: ViralCoreDeps) {
       body: RenderViralDraftBody,
       reserveRenderHold?: (
         c: TenantContext,
-        input: { readonly estimatedPoints: number; readonly idempotencyKey: string },
-      ) => Promise<{ readonly holdId: string }>,
+        input: { readonly estimatedPoints: number; readonly quantity?: number; readonly idempotencyKey: string },
+      ) => Promise<{ readonly holdId: string | null }>,
     ) {
       assertPermission(ctx, 'content.generate');
       // 1. 幂等重放优先查库复用既有 renderJobId，避免重复创建 Hold 或重复入队
@@ -550,14 +570,22 @@ export function createViralDraftService(deps: ViralCoreDeps) {
         return { job: existing.prev, draft: existing.draft, created: false as const };
       }
 
-      // 2. 最前置只读余额预检（AC-05/16）
-      const available = await deps.creditGate.getSpendablePoints(ctx);
-      if (available < ESTIMATED_RENDER_POINTS) {
-        throw AppError.of({
-          code: 'BILLING_INSUFFICIENT_CREDITS',
-          httpStatus: 402,
-          message: `当前可用积分不足（本次轻量成片预计需 ${ESTIMATED_RENDER_POINTS} 积分，可用 ${available} 积分）`,
-        });
+      // 2. 最前置只读余额预检（动态读 pricing_meters.viral.video_render，AC-05/16）
+      const requiredRenderPoints = deps.creditSettlement?.estimatePoints
+        ? await deps.creditSettlement.estimatePoints(ctx, {
+            meterKey: 'viral.video_render',
+            quantity: ESTIMATED_RENDER_POINTS,
+          })
+        : ESTIMATED_RENDER_POINTS;
+      if (requiredRenderPoints > 0) {
+        const available = await deps.creditGate.getSpendablePoints(ctx);
+        if (available < requiredRenderPoints) {
+          throw AppError.of({
+            code: 'BILLING_INSUFFICIENT_CREDITS',
+            httpStatus: 402,
+            message: `当前可用积分不足（本次轻量成片预计需 ${requiredRenderPoints} 积分，可用 ${available} 积分）`,
+          });
+        }
       }
 
       const draft = existing.draft;
@@ -575,19 +603,24 @@ export function createViralDraftService(deps: ViralCoreDeps) {
         throw AppError.validation({ storyboard: ['分镜总时长不可超过 60 秒'] });
       }
 
-      // 3. 978 预冻结 Hold（失败不落脏任务）
-      const hold = reserveRenderHold
-        ? await reserveRenderHold(ctx, {
-            estimatedPoints: ESTIMATED_RENDER_POINTS,
-            idempotencyKey: `viral_render_hold:${body.idempotencyKey}`,
-          })
-        : deps.creditSettlement
-          ? await deps.creditSettlement.reserveHold(ctx, {
-              meterKey: 'viral_video_render',
-              estimatedPoints: ESTIMATED_RENDER_POINTS,
-              idempotencyKey: `viral_render_hold:${body.idempotencyKey}`,
-            })
-          : null;
+      // 3. 985 预冻结 Hold（PLATFORM_ABSORBED 时跳过预冻结且初始 settlementStatus 置 SETTLED）
+      const hold =
+        requiredRenderPoints <= 0
+          ? null
+          : reserveRenderHold
+            ? await reserveRenderHold(ctx, {
+                estimatedPoints: requiredRenderPoints,
+                quantity: ESTIMATED_RENDER_POINTS,
+                idempotencyKey: `viral_render_hold:${body.idempotencyKey}`,
+              })
+            : deps.creditSettlement
+              ? await deps.creditSettlement.reserveHold(ctx, {
+                  meterKey: 'viral.video_render',
+                  estimatedPoints: requiredRenderPoints,
+                  quantity: ESTIMATED_RENDER_POINTS,
+                  idempotencyKey: `viral_render_hold:${body.idempotencyKey}`,
+                })
+              : null;
 
       const renderJobId = IdFactory.viralRenderJob();
       const videoPack = (draft.videoPackJson ?? {}) as {
@@ -602,7 +635,7 @@ export function createViralDraftService(deps: ViralCoreDeps) {
           lightVideoPath: videoPack.lightVideoPath ?? 'PHOTO_KEN_BURNS',
           status: 'QUEUED',
           holdId: hold?.holdId ?? null,
-          settlementStatus: 'PENDING',
+          settlementStatus: hold?.holdId ? 'PENDING' : 'SETTLED',
           idempotencyKey: body.idempotencyKey,
         }),
       );

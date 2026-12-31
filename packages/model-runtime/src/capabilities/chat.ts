@@ -40,7 +40,7 @@ export function createChatCapability(deps: PipelineDeps, executor: ProtocolExecu
         const { points } = await deps.billingPort.calculateSubCallMetering(ctx, {
           meterKey, actualUsage: {
             mode: 'LLM_TOKEN', inputUncachedTokens: plan.estimatedInputTokens,
-            inputCachedTokens: 0, cacheWriteTokens: 0,
+            inputCachedTokens: 0,
             outputTokens: Math.max(RUNTIME_HARD_CAPS.minOutputTokensForHoldFloor, candidate.mergedParams.maxOutputTokens),
           },
         });

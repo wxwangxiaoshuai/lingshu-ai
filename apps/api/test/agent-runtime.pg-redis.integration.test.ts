@@ -191,7 +191,6 @@ function createDeterministicModelRuntime(): ModelRuntimeClient {
             usage: {
               inputUncachedTokens: 20,
               inputCachedTokens: 0,
-              cacheWriteTokens: 0,
               outputTokens: 8,
               reasoningTokens: 0,
             },
@@ -227,7 +226,6 @@ function createDeterministicModelRuntime(): ModelRuntimeClient {
               usage: {
                 inputUncachedTokens: 100,
                 inputCachedTokens: 40,
-                cacheWriteTokens: 0,
                 outputTokens: 20,
                 reasoningTokens: 10,
               },
@@ -273,7 +271,6 @@ function createDeterministicModelRuntime(): ModelRuntimeClient {
               usage: {
                 inputUncachedTokens: 80,
                 inputCachedTokens: 20,
-                cacheWriteTokens: 0,
                 outputTokens: 15,
                 reasoningTokens: 5,
               },
@@ -306,7 +303,6 @@ function createDeterministicModelRuntime(): ModelRuntimeClient {
             usage: {
               inputUncachedTokens: 90,
               inputCachedTokens: 60,
-              cacheWriteTokens: 0,
               outputTokens: 25,
               reasoningTokens: 6,
             },

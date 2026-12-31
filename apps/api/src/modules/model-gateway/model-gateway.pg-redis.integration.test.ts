@@ -110,14 +110,14 @@ describe('963 Unified Model Runtime & Policy Contract PG + Redis 集成验收',
           return {
             text: '',
             toolCalls: [{ toolCallId: 'call_1', toolName: input.tools[0]!.name, args: { city: '北京' } }],
-            usage: { inputUncachedTokens: 16, inputCachedTokens: 0, cacheWriteTokens: 0, outputTokens: 8, reasoningTokens: 0 },
+            usage: { inputUncachedTokens: 16, inputCachedTokens: 0, outputTokens: 8, reasoningTokens: 0 },
           };
         }
         if (input.requestLogprobs) {
           return {
             text: 'B',
             toolCalls: [],
-            usage: { inputUncachedTokens: 32, inputCachedTokens: 0, cacheWriteTokens: 0, outputTokens: 1, reasoningTokens: 0 },
+            usage: { inputUncachedTokens: 32, inputCachedTokens: 0, outputTokens: 1, reasoningTokens: 0 },
             topLogprobs: [
               { token: 'B', logprob: -0.05 },
               { token: 'A', logprob: -3.0 },
@@ -131,7 +131,6 @@ describe('963 Unified Model Runtime & Policy Contract PG + Redis 集成验收',
           usage: {
             inputUncachedTokens: 32,
             inputCachedTokens: 0,
-            cacheWriteTokens: 0,
             outputTokens: 16,
             reasoningTokens: input.params.effectiveThinking === 'on' ? 8 : 0,
           },
@@ -142,7 +141,7 @@ describe('963 Unified Model Runtime & Policy Contract PG + Redis 集成验收',
         yield { type: 'text-delta', delta: ' AI 试跑正常' };
         yield {
           type: 'finish',
-          usage: { inputUncachedTokens: 20, inputCachedTokens: 0, cacheWriteTokens: 0, outputTokens: 10, reasoningTokens: 0 },
+          usage: { inputUncachedTokens: 20, inputCachedTokens: 0, outputTokens: 10, reasoningTokens: 0 },
         };
       },
     };
@@ -775,7 +774,6 @@ describe('963 Unified Model Runtime & Policy Contract PG + Redis 集成验收',
             mode: 'LLM_TOKEN',
             inputUncachedPricePerMillionMicros: 1_000_000,
             inputCachedPricePerMillionMicros: 100_000,
-            cacheWritePricePerMillionMicros: 0,
             outputPricePerMillionMicros: 4_000_000,
           },
           chargeConfig: {
@@ -1111,7 +1109,6 @@ describe('963 Unified Model Runtime & Policy Contract PG + Redis 集成验收',
             fallbackTraceJson: [],
             inputUncachedTokens: 10,
             inputCachedTokens: 0,
-            cacheWriteTokens: 0,
             outputTokens: 5,
             reasoningTokens: 0,
             totalLatencyMs: 25,

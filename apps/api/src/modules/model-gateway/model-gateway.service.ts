@@ -126,7 +126,6 @@ function summarizeMeter(meter: PricingMeterEntity | null) {
       pointsPerUnit: null,
       inputUncachedPricePerMillionMicros: null,
       inputCachedPricePerMillionMicros: null,
-      cacheWritePricePerMillionMicros: null,
       outputPricePerMillionMicros: null,
     };
   }
@@ -141,7 +140,6 @@ function summarizeMeter(meter: PricingMeterEntity | null) {
     pointsPerUnit: fixedCharge?.pointsPerUnit ?? null,
     inputUncachedPricePerMillionMicros: llmCost?.inputUncachedPricePerMillionMicros ?? null,
     inputCachedPricePerMillionMicros: llmCost?.inputCachedPricePerMillionMicros ?? null,
-    cacheWritePricePerMillionMicros: llmCost?.cacheWritePricePerMillionMicros ?? null,
     outputPricePerMillionMicros: llmCost?.outputPricePerMillionMicros ?? null,
   };
 }

@@ -220,7 +220,6 @@ export const modelInvocationLogs = pgTable(
     fallbackTraceJson: jsonb('fallback_trace_json').$type<ModelAttemptTrace[]>().notNull().default(sql`'[]'::jsonb`),
     inputUncachedTokens: integer('input_uncached_tokens').notNull().default(0),
     inputCachedTokens: integer('input_cached_tokens').notNull().default(0),
-    cacheWriteTokens: integer('cache_write_tokens').notNull().default(0),
     outputTokens: integer('output_tokens').notNull().default(0),
     reasoningTokens: integer('reasoning_tokens').notNull().default(0),
     ttftMs: integer('ttft_ms'),

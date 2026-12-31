@@ -86,7 +86,6 @@ describe('国产 OpenAI 兼容协议驱动（openai-compat-driver）', () => {
     expect(out.usage).toEqual({
       inputUncachedTokens: 80,
       inputCachedTokens: 120,
-      cacheWriteTokens: 0,
       outputTokens: 150,
       reasoningTokens: 100,
     });
@@ -146,7 +145,6 @@ describe('国产 OpenAI 兼容协议驱动（openai-compat-driver）', () => {
         usage: {
           inputUncachedTokens: 40,
           inputCachedTokens: 60,
-          cacheWriteTokens: 0,
           outputTokens: 80,
           reasoningTokens: 50,
         },

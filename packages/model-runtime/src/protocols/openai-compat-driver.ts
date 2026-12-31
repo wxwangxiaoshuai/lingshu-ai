@@ -18,7 +18,6 @@ interface OpenAiCompatUsagePayload {
   readonly prompt_tokens?: number;
   readonly completion_tokens?: number;
   readonly prompt_cache_hit_tokens?: number;
-  readonly prompt_cache_creation_tokens?: number;
   readonly prompt_tokens_details?: { readonly cached_tokens?: number };
   readonly completion_tokens_details?: { readonly reasoning_tokens?: number };
 }
@@ -115,14 +114,12 @@ function normalizeCompatUsage(
   if (!usage) return ZERO_TOKEN_USAGE;
   const cachedInputTokens =
     usage.prompt_tokens_details?.cached_tokens ?? usage.prompt_cache_hit_tokens ?? 0;
-  const cacheCreationInputTokens = usage.prompt_cache_creation_tokens ?? 0;
   const reasoningTokens = usage.completion_tokens_details?.reasoning_tokens ?? 0;
 
   return normalizeTokenUsage(protocol, {
     promptTokens: usage.prompt_tokens ?? 0,
     completionTokens: usage.completion_tokens ?? 0,
     cachedInputTokens,
-    cacheCreationInputTokens,
     reasoningTokens,
     outputIncludesReasoning: true,
   });

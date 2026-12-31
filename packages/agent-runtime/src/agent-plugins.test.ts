@@ -55,7 +55,7 @@ describe('T5 packages/agent-runtime core unit tests (AC-06 ~ AC-10 / F-03 / F-07
 
     expect(r1.sortedTools.map((t) => t.name)).toEqual(['compliance_check', 'kb_search']);
     expect(r1.stablePrefixHash).toBe(r2.stablePrefixHash);
-    expect(r1.messages[0]?.cacheable).toBe(true);
+    expect(r1.messages[0]?.role).toBe('system');
   });
 
   it('F-08: async Zstd encode/decode round-trip preserves header and events and projects display messages', async () => {

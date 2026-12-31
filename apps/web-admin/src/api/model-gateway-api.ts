@@ -158,7 +158,6 @@ export interface AdminModelAssetDto {
   readonly pointsPerUnit: number | null;
   readonly inputUncachedPricePerMillionMicros: number | null;
   readonly inputCachedPricePerMillionMicros: number | null;
-  readonly cacheWritePricePerMillionMicros: number | null;
   readonly outputPricePerMillionMicros: number | null;
 }
 
@@ -382,7 +381,6 @@ export interface AdminInvocationSummaryDto {
   readonly fallbackTraceJson: readonly ModelAttemptTrace[];
   readonly inputUncachedTokens: number;
   readonly inputCachedTokens: number;
-  readonly cacheWriteTokens: number;
   readonly outputTokens: number;
   readonly reasoningTokens: number;
   readonly ttftMs: number | null;

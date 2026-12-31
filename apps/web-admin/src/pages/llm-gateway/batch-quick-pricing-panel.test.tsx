@@ -42,7 +42,6 @@ const llmModel = {
   pointsPerUnit: null,
   inputUncachedPricePerMillionMicros: null,
   inputCachedPricePerMillionMicros: null,
-  cacheWritePricePerMillionMicros: null,
   outputPricePerMillionMicros: null,
 } as unknown as AdminModelAssetDto;
 
@@ -63,7 +62,7 @@ it('完成并返回前会把已填进价按元转微元写入计价规则', asyn
   fireEvent.change(screen.getByLabelText('百万未缓存输入进价（元）'), { target: { value: '2.00' } });
   fireEvent.change(screen.getByLabelText('百万输出进价（元）'), { target: { value: '8.00' } });
   fireEvent.change(screen.getByLabelText('百万命中缓存进价（元）'), { target: { value: '0.20' } });
-  fireEvent.change(screen.getByLabelText('百万写缓存进价（元）'), { target: { value: '0.50' } });
+  expect(screen.queryByLabelText('百万写缓存进价（元）')).toBeNull();
 
   expect(screen.queryByRole('button', { name: '保存并生效配价' })).toBeNull();
   await expect(ref.current?.savePending()).resolves.toBe(true);
@@ -77,7 +76,6 @@ it('完成并返回前会把已填进价按元转微元写入计价规则', asyn
       mode: 'LLM_TOKEN',
       inputUncachedPricePerMillionMicros: 2_000_000,
       inputCachedPricePerMillionMicros: 200_000,
-      cacheWritePricePerMillionMicros: 500_000,
       outputPricePerMillionMicros: 8_000_000,
     },
     chargeConfig: {
