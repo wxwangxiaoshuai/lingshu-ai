@@ -196,7 +196,8 @@ export async function adminFetch<T>(
   let response: Response;
   try {
     response = await fetch(path, { ...rest, headers, credentials: 'include' });
-  } catch {
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') throw err;
     throw new ApiHttpError('network', '无法连接到服务器，请检查您的网络连接');
   }
 
@@ -217,9 +218,13 @@ export async function adminFetch<T>(
         'code' in payload.error && typeof payload.error.code === 'string'
           ? payload.error.code
           : undefined;
-      const readableDetail = extractReadableErrorDetail(
-        'detail' in payload.error ? payload.error.detail : undefined,
-      );
+      const rawDetail =
+        'fieldErrors' in payload.error && payload.error.fieldErrors !== undefined
+          ? payload.error.fieldErrors
+          : 'detail' in payload.error
+            ? payload.error.detail
+            : undefined;
+      const readableDetail = extractReadableErrorDetail(rawDetail);
       const finalMsg = readableDetail
         ? `${payload.error.message}：${readableDetail}`
         : payload.error.message;

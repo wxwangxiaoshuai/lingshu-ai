@@ -138,6 +138,9 @@ export function createAuthGuards(deps: {
           throw AppError.sessionExpired('账号角色或门店已变更，请重新登录');
         }
         req.reverifyAuth = async () => {
+          // 优先复验 Redis 会话存活，确保退出登录、管理端踢下线或并发挤出后长连接及时断流（D-05 / D7）
+          const sidAlive = await deps.sessionStore.exists('merchant', session.sid);
+          if (!sidAlive) return false;
           const latest = await deps.dataStore.getUserAndTenant(session.tenantId, session.userId);
           if (!latest || latest.user.status === 'DISABLED' || !latest.tenant || latest.tenant.status === 'ARCHIVED') {
             return false;
@@ -177,8 +180,10 @@ export function createAuthGuards(deps: {
           throw AppError.tenantUnverified('当前功能需完成企业实名认证后方可使用');
         }
 
-        // CHG-02.2 & 994 P1-1：平台风控冻结（isFrozen）始终拦截写操作；欠费只读（FROZEN_READONLY）按 allowFrozenReadonly 放行续费类路由
-        if (opts.isWriteAction) {
+        // CHG-02.2 & 994 P1-1 & 896 D1：非 GET/HEAD 请求默认视为写操作拦截冻结租户（显式 isWriteAction: false 才豁免）
+        const effectiveIsWriteAction =
+          opts.isWriteAction ?? (req.method !== 'GET' && req.method !== 'HEAD');
+        if (effectiveIsWriteAction) {
           if (identity.tenant.isFrozen) {
             throw AppError.of({
               code: 'TENANT_FROZEN_READONLY',
@@ -296,6 +301,22 @@ export function createAuthGuards(deps: {
         if (user.role !== 'platform_admin') {
           throw AppError.forbidden('仅平台管理员可访问管理控制台');
         }
+        if (session.credentialVersion && session.credentialVersion !== credentialVersion(user.passwordHash)) {
+          await deps.sessionStore.revokeSession('admin', session.sid).catch(() => undefined);
+          clearSessionCookie(reply, cookieSecure);
+          throw AppError.sessionExpired('管理员密码已变更，请重新登录');
+        }
+
+        req.reverifyAuth = async () => {
+          const sidAlive = await deps.sessionStore.exists('admin', session.sid);
+          if (!sidAlive) return false;
+          const latest = await deps.dataStore.findUserByIdPlatform(session.userId);
+          if (!latest || latest.status === 'DISABLED' || latest.role !== 'platform_admin') return false;
+          if (session.credentialVersion && session.credentialVersion !== credentialVersion(latest.passwordHash)) {
+            return false;
+          }
+          return true;
+        };
 
         if (opts.permission) {
           assertPermission({ role: user.role }, opts.permission);

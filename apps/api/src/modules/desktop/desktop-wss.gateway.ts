@@ -396,8 +396,31 @@ export async function registerDesktopWssGateway(
     };
     sockets.set(authed.deviceId, entry);
 
+    // 单连接生命周期内轻量化令牌桶限频（容量 40 帧、恢复 20 帧/秒）及单帧 512 KiB 硬上限，防异常设备洪泛耗尽内存或 PG 连接池
+    const MAX_FRAME_BYTES = 512 * 1024;
+    const BUCKET_CAPACITY = 40;
+    const BUCKET_REFILL_PER_MS = 20 / 1000;
+    let tokens = BUCKET_CAPACITY;
+    let lastRefillMs = Date.now();
+
     socket.on('message', async (rawBuf: Buffer | string) => {
       try {
+        const byteLen = typeof rawBuf === 'string' ? Buffer.byteLength(rawBuf, 'utf8') : rawBuf.byteLength;
+        if (byteLen > MAX_FRAME_BYTES) {
+          deps.logger.warn({ deviceId: authed.deviceId, byteLen }, 'WSS 单帧载荷超过 512 KiB 上限，拒绝并断开');
+          socket.close(1009, 'PAYLOAD_TOO_LARGE');
+          return;
+        }
+        const nowMs = Date.now();
+        tokens = Math.min(BUCKET_CAPACITY, tokens + (nowMs - lastRefillMs) * BUCKET_REFILL_PER_MS);
+        lastRefillMs = nowMs;
+        if (tokens < 1) {
+          deps.logger.warn({ deviceId: authed.deviceId }, 'WSS 帧频率超限，断开连接');
+          socket.close(1008, 'RATE_LIMIT_EXCEEDED');
+          return;
+        }
+        tokens -= 1;
+
         let frame: { type?: string; payload?: Record<string, unknown> };
         try {
           frame = JSON.parse(rawBuf.toString());

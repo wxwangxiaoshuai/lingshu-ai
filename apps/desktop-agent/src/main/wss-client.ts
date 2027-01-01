@@ -80,6 +80,13 @@ export function createDesktopWssClient(deps: DesktopWssClientDeps) {
     if (!authHeader) return;
     clearTimers();
 
+    // 建新连接前主动关闭旧 socket，并用 currentSocket 引用守卫事件回调防旧 close 竞态（D-09）
+    if (ws) {
+      const prev = ws;
+      ws = null;
+      try { prev.close(1000, 'REPLACED'); } catch { /* ignore */ }
+    }
+
     const headers = {
       Authorization: authHeader,
       'x-app-version': deps.appVersion,
@@ -94,9 +101,11 @@ export function createDesktopWssClient(deps: DesktopWssClientDeps) {
         return new GlobalWs(url, { headers: hdrs });
       });
 
-    ws = socketFactory(deps.wssUrl, headers);
+    const currentSocket = socketFactory(deps.wssUrl, headers);
+    ws = currentSocket;
 
-    ws.addEventListener('open', () => {
+    currentSocket.addEventListener('open', () => {
+      if (ws !== currentSocket) return;
       connected = true;
       reconnectAttempt = 0;
       deps.onConnectionChanged?.(true);
@@ -106,7 +115,8 @@ export function createDesktopWssClient(deps: DesktopWssClientDeps) {
       }, HEARTBEAT_INTERVAL_MS);
     });
 
-    ws.addEventListener('message', (ev) => {
+    currentSocket.addEventListener('message', (ev) => {
+      if (ws !== currentSocket) return;
       let frame: { type?: string; payload?: Record<string, unknown> };
       try {
         frame = JSON.parse(String(ev.data ?? '{}'));
@@ -115,7 +125,10 @@ export function createDesktopWssClient(deps: DesktopWssClientDeps) {
       }
       if (frame.type === 'device.revoked') {
         stopped = true;
+        connected = false;
         clearTimers();
+        ws = null;
+        try { currentSocket.close(4001, 'REVOKED'); } catch { /* ignore */ }
         deps.onRevoked();
         return;
       }
@@ -157,7 +170,9 @@ export function createDesktopWssClient(deps: DesktopWssClientDeps) {
       }
     });
 
-    ws.addEventListener('close', (ev) => {
+    currentSocket.addEventListener('close', (ev) => {
+      if (ws !== currentSocket) return;
+      ws = null;
       connected = false;
       clearTimers();
       deps.onConnectionChanged?.(false);

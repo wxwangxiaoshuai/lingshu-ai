@@ -97,11 +97,12 @@ export async function consumeAgentSessionSse(opts: SessionSseOptions): Promise<v
   const current = captureContext();
   let attempt = 0;
 
-  while (!opts.signal.aborted && current()) {
+  const initialStoreId = readStore();
+  while (!opts.signal.aborted && current() && readStore() === initialStoreId) {
     try {
       const headers = new Headers({ Accept: 'text/event-stream' });
       const storeId = readStore();
-      if (storeId === PICK_STORE) return;
+      if (storeId === PICK_STORE || storeId !== initialStoreId) return;
       if (storeId) headers.set('X-Store-Id', storeId);
       if (lastEventSeq !== null) headers.set('Last-Event-ID', String(lastEventSeq));
 
@@ -193,10 +194,10 @@ export async function consumeAgentSessionSse(opts: SessionSseOptions): Promise<v
         clearWatchdog();
       }
 
-      if (opts.signal.aborted || !current()) return;
+      if (opts.signal.aborted || !current() || readStore() !== initialStoreId) return;
       throw new Error(watchdogCtrl.signal.aborted ? 'SSE_WATCHDOG_TIMEOUT' : 'SSE_EOF');
     } catch {
-      if (opts.signal.aborted || !current()) return;
+      if (opts.signal.aborted || !current() || readStore() !== initialStoreId) return;
       attempt += 1;
       if (attempt > MAX_RECONNECT_ATTEMPTS) {
         opts.onFatalError({

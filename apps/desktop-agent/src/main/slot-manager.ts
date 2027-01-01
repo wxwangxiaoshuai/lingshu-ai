@@ -240,8 +240,21 @@ export function createDesktopSlotManager(deps: SlotManagerDeps) {
     return localPath;
   }
 
+  function assertSafeSlotId(slotId: string): string {
+    // 严格限制为单段字母/数字/下划线/短横线，杜绝 ..、/、\ 路径穿越，同时兼容历史 slot_* 与 dslot_* 标识
+    if (!/^[a-zA-Z0-9_-]{1,64}$/.test(slotId)) {
+      throw new Error('DESKTOP_INVALID_SLOT_ID');
+    }
+    const rootResolved = path.resolve(deps.profilesRootDir);
+    const targetResolved = path.resolve(rootResolved, slotId);
+    if (targetResolved !== rootResolved && !targetResolved.startsWith(`${rootResolved}${path.sep}`)) {
+      throw new Error('DESKTOP_SLOT_PATH_TRAVERSAL');
+    }
+    return targetResolved;
+  }
+
   async function launchSlotContext(slotId: string, headless: boolean): Promise<BrowserContext> {
-    const userDataDir = path.join(deps.profilesRootDir, slotId);
+    const userDataDir = assertSafeSlotId(slotId);
     await fs.mkdir(userDataDir, { recursive: true });
     for (const channel of ['chrome', 'msedge', undefined] as const) {
       try {
@@ -331,6 +344,10 @@ export function createDesktopSlotManager(deps: SlotManagerDeps) {
 
     /** 商家主动打开某槽位窗口进行首次登录或续期，复用意图窗口并实时检测登录态回写 READY */
     async openSlotForLogin(slotId: string, platform = 'zhihu'): Promise<void> {
+      assertSafeSlotId(slotId);
+      if (slotLocks.has(slotId)) {
+        throw new Error('该账号槽位正在执行自动化任务，请等待完成后再打开登录窗口');
+      }
       const existingCtx = loginContexts.get(slotId);
       if (existingCtx) {
         const pages = existingCtx.pages();
@@ -397,6 +414,18 @@ export function createDesktopSlotManager(deps: SlotManagerDeps) {
       const driver = deps.registry.get(input.actionCode);
       if (!driver) {
         return { accepted: false, errorCode: 'DESKTOP_DRIVER_NOT_FOUND', errorMessage: `未注册动作驱动：${input.actionCode}` };
+      }
+      try {
+        assertSafeSlotId(input.slotId);
+      } catch {
+        return { accepted: false, errorCode: 'DESKTOP_INVALID_SLOT_ID', errorMessage: `非法槽位标识：${input.slotId}` };
+      }
+      if (loginContexts.has(input.slotId)) {
+        return {
+          accepted: false,
+          errorCode: 'DESKTOP_SLOT_LOGIN_OPEN',
+          errorMessage: '该账号槽位正处于登录窗口中，请关闭登录窗口后重试',
+        };
       }
 
       // 933：同步本地 24h 幂等重放与在途去重（绝不 throw，保持同步签名）
@@ -599,6 +628,19 @@ export function createDesktopSlotManager(deps: SlotManagerDeps) {
       if (waiter) waiter('ABORTED');
       exec.controller.abort();
       return true;
+    },
+
+    /** 解绑或退出时中止全部在途任务并关闭所有已打开的登录浏览器窗口（D-09） */
+    abortAllAndCloseLoginContexts(): void {
+      for (const [execId, exec] of activeExecutions.entries()) {
+        const waiter = takeoverWaiters.get(execId);
+        if (waiter) waiter('ABORTED');
+        exec.controller.abort();
+      }
+      for (const ctx of loginContexts.values()) {
+        void ctx.close().catch(() => {});
+      }
+      loginContexts.clear();
     },
 
     resolveHumanTakeover(executionId: string, decision: 'RESUMED' | 'ABORTED'): boolean {

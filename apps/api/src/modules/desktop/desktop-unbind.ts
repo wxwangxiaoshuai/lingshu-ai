@@ -2,6 +2,7 @@ import { downgradeHandsEntryToReconcileInTx } from '@lingshu/agent-runtime';
 import { agentSignalRepository, type TenantTx } from '@lingshu/db';
 import {
   isGeoDesktopActionCode,
+  isViralDesktopActionCode,
   RedisKeys,
   SignalKeys,
   type AgentLedgerEntryId,
@@ -39,10 +40,37 @@ export interface GeoDesktopSettledItem {
   readonly terminalClass: 'CANCELLED' | 'RECONCILE_REQUIRED';
 }
 
+export interface ViralDesktopSettledItem {
+  readonly tenantId: TenantId;
+  readonly desktopExecutionId: string;
+  readonly publishItemId?: string;
+  readonly actionCode?: string;
+  readonly outcome: 'PRE_SUBMIT_ABORTED' | 'TIMEOUT_OR_DISCONNECTED';
+}
+
+export interface CommentScanSettledItem {
+  readonly tenantId: TenantId;
+  readonly desktopExecutionId: string;
+  readonly succeeded: false;
+  readonly failureReasonZh: string;
+}
+
+export interface PoiReviewsSettledItem {
+  readonly tenantId: TenantId;
+  readonly executionId: string;
+  readonly snapshotId: string;
+  readonly status: 'CANCELLED' | 'FAILED';
+  readonly platform: 'dianping' | 'douyin';
+  readonly errorMessage: string;
+}
+
 export interface DesktopUnbindSettleResult {
   readonly wakes: string[];
   readonly committed: Array<{ sessionId: string; lastSeq: number }>;
   readonly geoSettledItems: GeoDesktopSettledItem[];
+  readonly viralSettledItems: ViralDesktopSettledItem[];
+  readonly commentScanSettledItems: CommentScanSettledItem[];
+  readonly poiReviewsSettledItems: PoiReviewsSettledItem[];
 }
 
 function safeParseJson<T>(raw: string | null | undefined): T | null {
@@ -58,7 +86,24 @@ function probeResultIdOf(argsJson: Record<string, unknown> | null): string | und
   return typeof argsJson?.['probeResultId'] === 'string' ? argsJson['probeResultId'] : undefined;
 }
 
-/** 解绑事务内：取消待领任务并唤醒 Turn，在途任务降为待人工核实 */
+function publishItemIdOf(argsJson: Record<string, unknown> | null): string | undefined {
+  return typeof argsJson?.['publishItemId'] === 'string' ? argsJson['publishItemId'] : undefined;
+}
+
+function poiSettledOf(
+  tenantId: TenantId,
+  item: DesktopUnbindCleanupItem,
+  status: 'CANCELLED' | 'FAILED',
+  errorMessage: string,
+): PoiReviewsSettledItem | null {
+  if (item.actionCode !== 'poi.reviews.scan') return null;
+  const snapshotId = typeof item.argsJson?.['snapshotId'] === 'string' ? item.argsJson['snapshotId'] : '';
+  if (!snapshotId) return null;
+  const platform = item.argsJson?.['platform'] === 'douyin' ? 'douyin' : 'dianping';
+  return { tenantId, executionId: item.id, snapshotId, status, platform, errorMessage };
+}
+
+/** 解绑事务内：取消待领任务并唤醒 Turn，在途任务降为待人工核实，并收集全部 4 域终态回调（D-06） */
 export async function settleDesktopUnbindInTx(
   tx: TenantTx,
   tenantId: TenantId,
@@ -71,6 +116,9 @@ export async function settleDesktopUnbindInTx(
   const wakes: string[] = [];
   const committed: Array<{ sessionId: string; lastSeq: number }> = [];
   const geoSettledItems: GeoDesktopSettledItem[] = [];
+  const viralSettledItems: ViralDesktopSettledItem[] = [];
+  const commentScanSettledItems: CommentScanSettledItem[] = [];
+  const poiReviewsSettledItems: PoiReviewsSettledItem[] = [];
 
   for (const item of cleanup.cancelledOffline) {
     if (isGeoDesktopActionCode(item.actionCode)) {
@@ -81,7 +129,30 @@ export async function settleDesktopUnbindInTx(
         terminalClass: 'CANCELLED',
       });
     }
-    if (!item.ledgerEntryId) continue;
+    if (isViralDesktopActionCode(item.actionCode)) {
+      viralSettledItems.push({
+        tenantId,
+        desktopExecutionId: item.ledgerEntryId ?? item.id,
+        publishItemId: publishItemIdOf(item.argsJson),
+        actionCode: item.actionCode,
+        outcome: 'PRE_SUBMIT_ABORTED',
+      });
+    }
+    if (item.actionCode === 'comments.scan') {
+      commentScanSettledItems.push({
+        tenantId,
+        desktopExecutionId: item.id,
+        succeeded: false,
+        failureReasonZh: '设备已解绑，待领评论巡检任务自动取消',
+      });
+    }
+    const poiItem = poiSettledOf(tenantId, item, 'CANCELLED', '设备已解绑，待领 POI 评价采集任务自动取消');
+    if (poiItem) poiReviewsSettledItems.push(poiItem);
+
+    // comments.scan / poi.reviews.scan 由对应 settled 队列延迟唤醒 Turn，避免双唤醒竞态
+    if (!item.ledgerEntryId || item.actionCode === 'comments.scan' || item.actionCode === 'poi.reviews.scan') {
+      continue;
+    }
     const sig = await agentSignalRepository.signalTurn(tx, tenantId, {
       signalKey: SignalKeys.exec(item.ledgerEntryId as AgentLedgerEntryId),
       idempotencyKey: `device_unbound:${item.id}`,
@@ -101,6 +172,26 @@ export async function settleDesktopUnbindInTx(
         terminalClass: 'RECONCILE_REQUIRED',
       });
     }
+    if (isViralDesktopActionCode(item.actionCode)) {
+      viralSettledItems.push({
+        tenantId,
+        desktopExecutionId: item.ledgerEntryId ?? item.id,
+        publishItemId: publishItemIdOf(item.argsJson),
+        actionCode: item.actionCode,
+        outcome: 'TIMEOUT_OR_DISCONNECTED',
+      });
+    }
+    if (item.actionCode === 'comments.scan') {
+      commentScanSettledItems.push({
+        tenantId,
+        desktopExecutionId: item.id,
+        succeeded: false,
+        failureReasonZh: '设备在巡检执行期间被解绑，任务已中止',
+      });
+    }
+    const poiItem = poiSettledOf(tenantId, item, 'FAILED', '设备在采集执行期间被解绑，任务已中止');
+    if (poiItem) poiReviewsSettledItems.push(poiItem);
+
     if (!item.turnId || !item.ledgerEntryId) continue;
     const downgraded = await downgradeHandsEntryToReconcileInTx(
       tx,
@@ -113,7 +204,7 @@ export async function settleDesktopUnbindInTx(
     if (downgraded) committed.push(downgraded);
   }
 
-  return { wakes, committed, geoSettledItems };
+  return { wakes, committed, geoSettledItems, viralSettledItems, commentScanSettledItems, poiReviewsSettledItems };
 }
 
 /** 事务提交后写撤销黑名单、清心跳并按最新实例路由强踢 */

@@ -123,7 +123,7 @@ function canExpireHold(now: Date): SQL {
 }
 
 export const creditRepository = {
-  async findAccount(tx: TenantTx, tenantId: TenantId): Promise<CreditAccountRow | null> {
+  async findAccount(tx: AnyDbTx, tenantId: TenantId): Promise<CreditAccountRow | null> {
     const rows = await tx.select().from(creditAccounts).where(eq(creditAccounts.tenantId, tenantId)).limit(1);
     return rows[0] ?? null;
   },
@@ -220,7 +220,7 @@ export const creditRepository = {
     return rows[0]!;
   },
 
-  async listActiveBuckets(tx: TenantTx, tenantId: TenantId): Promise<CreditBucketRow[]> {
+  async listActiveBuckets(tx: AnyDbTx, tenantId: TenantId): Promise<CreditBucketRow[]> {
     return tx
       .select()
       .from(creditBuckets)
@@ -422,7 +422,7 @@ export const creditRepository = {
     }).where(and(eq(creditHolds.tenantId, tenantId), eq(creditHolds.id, holdId)));
   },
 
-  async pendingFeeClock(tx: TenantTx): Promise<Date> {
+  async pendingFeeClock(tx: AnyDbTx): Promise<Date> {
     const result = await tx.execute<{ now: string }>(sql`select clock_timestamp() as now`);
     return new Date(result.rows[0]!.now);
   },
@@ -593,7 +593,7 @@ export const creditRepository = {
 
   /** 强制 ORDER BY id ASC 保证多次部分回冲确定性切片 */
   async listAllocationsByLedgerIds(
-    tx: TenantTx,
+    tx: AnyDbTx,
     tenantId: TenantId | undefined,
     ledgerIds: readonly LedgerId[],
   ): Promise<CreditLedgerAllocationRow[]> {
@@ -657,7 +657,7 @@ export const creditRepository = {
     return rows.map((r) => ({ tenantId: r.tenantId as TenantId, holdId: r.holdId as HoldId }));
   },
 
-  async findTenantIdsWithExpiredBuckets(tx: TenantTx, now: Date, limit: number): Promise<TenantId[]> {
+  async findTenantIdsWithExpiredBuckets(tx: AnyDbTx, now: Date, limit: number): Promise<TenantId[]> {
     const rows = await tx
       .selectDistinct({ tenantId: creditBuckets.tenantId })
       .from(creditBuckets)
@@ -734,7 +734,7 @@ export const creditRepository = {
   },
 
   async listAccountsPaged(
-    tx: TenantTx,
+    tx: AnyDbTx,
     filter: ListCreditAccountsFilter,
   ): Promise<{ items: CreditAccountRow[]; total: number }> {
     const conds: SQL[] = [];
@@ -759,7 +759,7 @@ export const creditRepository = {
   },
 
   async listBucketsPaged(
-    tx: TenantTx,
+    tx: AnyDbTx,
     filter: ListCreditBucketsFilter,
   ): Promise<{ items: CreditBucketRow[]; total: number }> {
     const conds: SQL[] = [];
@@ -805,7 +805,7 @@ export const creditRepository = {
   },
 
   async listLedgerPaged(
-    tx: TenantTx,
+    tx: AnyDbTx,
     filter: ListCreditLedgerFilter,
   ): Promise<{ items: CreditLedgerRow[]; total: number }> {
     const conds: SQL[] = [];
@@ -834,7 +834,7 @@ export const creditRepository = {
   },
 
   async listHoldsPaged(
-    tx: TenantTx,
+    tx: AnyDbTx,
     filter: ListCreditHoldsFilter,
   ): Promise<{ items: CreditHoldRow[]; total: number }> {
     const conds: SQL[] = [];
@@ -858,7 +858,7 @@ export const creditRepository = {
   },
 
   async sumAvailablePointsByTenantIds(
-    tx: TenantTx,
+    tx: AnyDbTx,
     tenantIds: readonly TenantId[],
   ): Promise<Map<TenantId, number>> {
     const result = new Map<TenantId, number>();

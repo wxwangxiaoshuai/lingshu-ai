@@ -1425,6 +1425,34 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
               },
             );
           },
+          enqueueCommentScanSettled: async (p) => {
+            await queueRegistry.enqueue(
+              JOB_QUEUES.ASYNC_WORKLOAD,
+              ASYNC_WORKLOAD_JOB_NAMES.COMMENT_SCAN_SETTLED,
+              {
+                tenantId: p.tenantId,
+                traceId: `comment_offline_exp_${p.desktopExecutionId}` as import('@lingshu/shared').TraceId,
+                idempotencyKey: `comment_settled_${p.tenantId}_${p.desktopExecutionId}`,
+                deliveryId: buildFreshDeliveryId(),
+                triggerSource: 'schedule',
+                payload: p as unknown as Record<string, unknown>,
+              },
+            );
+          },
+          enqueueMapPoiReviewsSettled: async (p) => {
+            await queueRegistry.enqueue(
+              JOB_QUEUES.ASYNC_WORKLOAD,
+              ASYNC_WORKLOAD_JOB_NAMES.MAP_POI_REVIEWS_SETTLED,
+              {
+                tenantId: p.tenantId,
+                traceId: `poi_offline_exp_${p.executionId}` as import('@lingshu/shared').TraceId,
+                idempotencyKey: `map_poi_settled_${p.tenantId}_${p.executionId}`,
+                deliveryId: buildFreshDeliveryId(),
+                triggerSource: 'schedule',
+                payload: p as unknown as Record<string, unknown>,
+              },
+            );
+          },
         }),
     ],
     [
@@ -1459,6 +1487,34 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
                     publishItemId: p.publishItemId,
                     outcome: 'TIMEOUT_OR_DISCONNECTED',
                   },
+                },
+              );
+            },
+            enqueueCommentScanSettled: async (p) => {
+              await queueRegistry.enqueue(
+                JOB_QUEUES.ASYNC_WORKLOAD,
+                ASYNC_WORKLOAD_JOB_NAMES.COMMENT_SCAN_SETTLED,
+                {
+                  tenantId: p.tenantId,
+                  traceId: `comment_timeout_${p.desktopExecutionId}` as import('@lingshu/shared').TraceId,
+                  idempotencyKey: `comment_settled_${p.tenantId}_${p.desktopExecutionId}`,
+                  deliveryId: buildFreshDeliveryId(),
+                  triggerSource: 'schedule',
+                  payload: p as unknown as Record<string, unknown>,
+                },
+              );
+            },
+            enqueueMapPoiReviewsSettled: async (p) => {
+              await queueRegistry.enqueue(
+                JOB_QUEUES.ASYNC_WORKLOAD,
+                ASYNC_WORKLOAD_JOB_NAMES.MAP_POI_REVIEWS_SETTLED,
+                {
+                  tenantId: p.tenantId,
+                  traceId: `poi_timeout_${p.executionId}` as import('@lingshu/shared').TraceId,
+                  idempotencyKey: `map_poi_settled_${p.tenantId}_${p.executionId}`,
+                  deliveryId: buildFreshDeliveryId(),
+                  triggerSource: 'schedule',
+                  payload: p as unknown as Record<string, unknown>,
                 },
               );
             },
@@ -2385,15 +2441,22 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
       if (closed) return;
       shuttingDown = true;
       closed = true;
-      // 严格停机顺序：停拉新任务并等待在途完成 -> 关桌面 RPC 网关 -> 关 Queue -> 关 redisGeneral -> 关 PG
-      await workerHost.close();
-      await desktopHandsGateway.close();
-      await desktopRpcSub.quit().catch((err) => {
-        logger.warn({ err }, '关闭 job-worker 桌面端 RPC PubSub 连接失败');
-      });
-      await queueRegistry.close();
-      await redisGeneral.close();
-      await dbPool.close();
+      // 严格停机顺序且逐项隔离异常，确保前序释放失败不跳过 PG/Redis 连接回收（D-12）
+      const steps: ReadonlyArray<readonly [string, () => Promise<unknown>]> = [
+        ['workerHost', () => workerHost.close()],
+        ['desktopHandsGateway', () => desktopHandsGateway.close()],
+        ['desktopRpcSub', () => desktopRpcSub.quit()],
+        ['queueRegistry', () => queueRegistry.close()],
+        ['redisGeneral', () => redisGeneral.close()],
+        ['dbPool', () => dbPool.close()],
+      ];
+      for (const [name, fn] of steps) {
+        try {
+          await fn();
+        } catch (err) {
+          logger.warn({ err, resource: name }, '关闭 job-worker 资源失败，继续释放其余资源');
+        }
+      }
     },
   };
 }

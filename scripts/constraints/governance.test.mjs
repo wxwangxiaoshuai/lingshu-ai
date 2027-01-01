@@ -264,3 +264,24 @@ test('C3 拦截 BILLING/AUTH 非零覆写（含别名/下标/Object.assign/as co
     false,
   );
 });
+
+test('A1 拦截未挂载 preHandler 的商家端/管理端路由，放行显式 preHandler 路由', () => {
+  const bad = inspect(
+    'apps/api/src/modules/demo/merchant-demo.routes.ts',
+    `export function register(app: any) {
+      app.get('/demo/list', async () => ({ ok: true }));
+      app.post('/demo/create', { schema: {} }, async () => ({ ok: true }));
+    }`,
+  );
+  assert.equal(bad.filter((i) => i.key?.includes('|A1|')).length, 2);
+
+  const ok = inspect(
+    'apps/api/src/modules/demo/merchant-demo.routes.ts',
+    `export function register(app: any, guards: any) {
+      const auth = guards.requireMerchantAuth({ permission: 'lead.view' });
+      app.get('/demo/list', { preHandler: [auth] }, async () => ({ ok: true }));
+      app.post('/demo/create', { preHandler: auth }, async () => ({ ok: true }));
+    }`,
+  );
+  assert.equal(ok.filter((i) => i.key?.includes('|A1|')).length, 0);
+});

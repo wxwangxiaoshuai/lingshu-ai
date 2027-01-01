@@ -156,6 +156,7 @@ export function registerAdminAgentTestRoutes(
         loadLastEventSeq: streamCallbacks.loadLastEventSeq,
         loadSnapshot: streamCallbacks.loadSnapshot,
         loadEventsAfterSeq: streamCallbacks.loadEventsAfterSeq,
+        verifyAccess: req.reverifyAuth,
       });
     },
   );

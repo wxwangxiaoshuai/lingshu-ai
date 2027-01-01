@@ -12,24 +12,24 @@ import type { StoreBasicInfo, StoreDataStorePort } from './domain/store.types.js
  * 由 app.ts 组合根注入 team 模块实现，保证 store 永不反向 import team，彻底杜绝循环依赖。
  */
 export interface StoreMemberPort {
-  countNonOwnerByStore(tenantId: TenantId, storeId: StoreId, tx?: unknown): Promise<number>;
-  listNonOwnerIdsByStore(tenantId: TenantId, storeId: StoreId, tx?: unknown): Promise<UserId[]>;
+  countNonOwnerByStore(tenantId: TenantId, storeId: StoreId, tx?: TenantTx): Promise<number>;
+  listNonOwnerIdsByStore(tenantId: TenantId, storeId: StoreId, tx?: TenantTx): Promise<UserId[]>;
   reassignOwnerStoreIfMatched(
     tenantId: TenantId,
     deletedStoreId: StoreId,
     nextStoreId: StoreId | null,
-    tx?: unknown,
+    tx?: TenantTx,
   ): Promise<void>;
   countStoreMembersMap(
     tenantId: TenantId,
-    tx?: unknown,
+    tx?: TenantTx,
   ): Promise<Map<StoreId, { active: number; total: number }>>;
 }
 
 /** 门店域对外暴露的只读查询端口（供 team 等上游域单向消费） */
 export interface StoreQueryPort {
-  findStoreBasic(tenantId: TenantId, storeId: StoreId, tx?: unknown, protectAssociation?: boolean): Promise<StoreBasicInfo | null>;
-  listStoresMap(tenantId: TenantId, tx?: unknown): Promise<Map<StoreId, StoreBasicInfo>>;
+  findStoreBasic(tenantId: TenantId, storeId: StoreId, tx?: TenantTx, protectAssociation?: boolean): Promise<StoreBasicInfo | null>;
+  listStoresMap(tenantId: TenantId, tx?: TenantTx): Promise<Map<StoreId, StoreBasicInfo>>;
 }
 
 export function createStoreQueryPort(storeStore: StoreDataStorePort): StoreQueryPort {

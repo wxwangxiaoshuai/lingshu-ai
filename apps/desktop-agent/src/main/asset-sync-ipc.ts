@@ -59,6 +59,9 @@ export function registerAssetSyncIpcHandlers(deps: AssetSyncIpcDeps): void {
     },
   );
 
+  // 主进程维护经原生系统弹窗选中的已授权预览目录集合，防止渲染进程伪造任意路径绑定（D-09 / P1-3）
+  const approvedPreviewPaths = new Set<string>();
+
   ipcMain.handle('desktop:pick-preview-folder', async () => {
     const picked = await dialog.showOpenDialog({
       title: '选择门店实拍素材文件夹',
@@ -72,6 +75,7 @@ export function registerAssetSyncIpcHandlers(deps: AssetSyncIpcDeps): void {
     if (!guard.ok) {
       return { cancelled: false, error: guard.reasonZh };
     }
+    approvedPreviewPaths.add(guard.realPath);
     const scan = await scanFolderStageOne(guard.realPath);
     const displayName = path.basename(guard.realPath) || '素材文件夹';
     const locationHint = buildSafeLocationHint(guard.realPath, app.getPath('desktop'));
@@ -114,6 +118,10 @@ export function registerAssetSyncIpcHandlers(deps: AssetSyncIpcDeps): void {
         deps.whitelistStore.list().map((e) => e.realPath),
       );
       if (!guard.ok) throw new Error(guard.reasonZh);
+      if (!approvedPreviewPaths.has(guard.realPath)) {
+        throw new Error('请通过系统文件夹选择器重新选择要授权的目录');
+      }
+      approvedPreviewPaths.delete(guard.realPath);
 
       const res = await fetch(`${deps.apiBaseUrl}/api/v1/public/desktop/asset-folders`, {
         method: 'POST',
@@ -157,7 +165,10 @@ export function registerAssetSyncIpcHandlers(deps: AssetSyncIpcDeps): void {
     async (_ev, input: { folderId: string; autoWatchEnabled?: boolean; isDefaultDropBox?: boolean }) => {
       const authHeader = deps.getAuthHeader();
       if (!authHeader) throw new Error('尚未绑定企业账号');
-      const res = await fetch(`${deps.apiBaseUrl}/api/v1/public/desktop/asset-folders/${input.folderId}`, {
+      if (!/^[a-zA-Z0-9_-]{4,80}$/.test(input.folderId)) throw new Error('非法目录标识');
+      const res = await fetch(
+        `${deps.apiBaseUrl}/api/v1/public/desktop/asset-folders/${encodeURIComponent(input.folderId)}`,
+        {
         method: 'PATCH',
         headers: { Authorization: authHeader, 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -175,7 +186,10 @@ export function registerAssetSyncIpcHandlers(deps: AssetSyncIpcDeps): void {
   ipcMain.handle('desktop:remove-folder', async (_ev, folderId: string) => {
     const authHeader = deps.getAuthHeader();
     if (!authHeader) throw new Error('尚未绑定企业账号');
-    const res = await fetch(`${deps.apiBaseUrl}/api/v1/public/desktop/asset-folders/${folderId}`, {
+    if (!/^[a-zA-Z0-9_-]{4,80}$/.test(folderId)) throw new Error('非法目录标识');
+    const res = await fetch(
+      `${deps.apiBaseUrl}/api/v1/public/desktop/asset-folders/${encodeURIComponent(folderId)}`,
+      {
       method: 'DELETE',
       headers: { Authorization: authHeader },
     });
@@ -216,7 +230,7 @@ export function registerAssetSyncIpcHandlers(deps: AssetSyncIpcDeps): void {
     const authHeader = deps.getAuthHeader();
     if (!entry || !authHeader) return { ok: false };
     await fsp.mkdir(entry.realPath, { recursive: true });
-    await fetch(`${deps.apiBaseUrl}/api/v1/public/desktop/asset-folders/${folderId}`, {
+    await fetch(`${deps.apiBaseUrl}/api/v1/public/desktop/asset-folders/${encodeURIComponent(folderId)}`, {
       method: 'PATCH',
       headers: { Authorization: authHeader, 'Content-Type': 'application/json' },
       body: JSON.stringify({ status: 'ACTIVE' }),

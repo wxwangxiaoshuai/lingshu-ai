@@ -562,11 +562,12 @@ export const geoPublicRepository = {
     }
   },
 
-  /** 933：扫描到点漏派的 SCHEDULED 错峰排队稿件（供 geo.syndicate-schedule-sweep 每 5 分钟补偿） */
+  /** 933：扫描到点漏派的 SCHEDULED 错峰排队稿件（供 geo.syndicate-schedule-sweep 每 5 分钟游标补偿 · D-08） */
   async listDueScheduledSyndicateContentsPlatform(
     tx: PlatformTx,
     cutoff: Date,
     limit = 100,
+    afterId?: GeoSyndicateContentId,
   ): Promise<
     Array<{
       readonly id: GeoSyndicateContentId;
@@ -575,6 +576,13 @@ export const geoPublicRepository = {
       readonly scheduledAt: Date;
     }>
   > {
+    const conds = [
+      eq(geoSyndicateContents.publishStatus, 'SCHEDULED'),
+      isNull(geoSyndicateContents.deletedAt),
+      isNotNull(geoSyndicateContents.scheduleNonce),
+      lte(geoSyndicateContents.scheduledAt, cutoff),
+    ];
+    if (afterId) conds.push(gt(geoSyndicateContents.id, afterId));
     const rows = await tx
       .select({
         id: geoSyndicateContents.id,
@@ -583,15 +591,8 @@ export const geoPublicRepository = {
         scheduledAt: geoSyndicateContents.scheduledAt,
       })
       .from(geoSyndicateContents)
-      .where(
-        and(
-          eq(geoSyndicateContents.publishStatus, 'SCHEDULED'),
-          isNull(geoSyndicateContents.deletedAt),
-          isNotNull(geoSyndicateContents.scheduleNonce),
-          lte(geoSyndicateContents.scheduledAt, cutoff),
-        ),
-      )
-      .orderBy(asc(geoSyndicateContents.scheduledAt))
+      .where(and(...conds))
+      .orderBy(asc(geoSyndicateContents.id))
       .limit(limit);
     return rows.map((r) => ({
       id: r.id as GeoSyndicateContentId,

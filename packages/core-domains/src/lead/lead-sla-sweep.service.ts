@@ -1,6 +1,7 @@
 import {
   getLeadSourceChannelLabel,
   type LeadId,
+  type Logger,
   type StoreId,
   type TenantId,
   type UserId,
@@ -31,6 +32,7 @@ export interface LeadSlaSweepResult {
 
 export interface LeadSlaSweepDeps {
   readonly db: LingShuDb;
+  readonly logger?: Logger;
   /** R2-P1-2 跨域解耦 Outbox 回调：由 job-worker 装配侧在 TenantTx 内写入 wecom_action_jobs(FOLLOWUP_REMINDER) */
   readonly onFollowUpDueInTx?: (
     tx: TenantTx,
@@ -157,23 +159,45 @@ export function createLeadSlaSweepService(deps: LeadSlaSweepDeps) {
   return {
     async runSweepPlatform(opts?: { readonly guard?: import('@lingshu/redis').LeaseGuard; readonly now?: Date; readonly tenantId?: TenantId }): Promise<LeadSlaSweepResult> {
       const now = opts?.now ?? new Date();
-      const tenantIds = opts?.tenantId
-        ? [opts.tenantId]
-        : await withPlatformAdminTransaction(deps.db, (tx) =>
-            leadRepository.listSlaCandidateTenantsPlatform(tx, now, 200),
-          );
-
+      let scannedTenants = 0;
       let slaAlertsSent = 0;
       let followUpAlertsSent = 0;
-      for (const tid of tenantIds) {
+
+      if (opts?.tenantId) {
         await opts?.guard?.checkpoint('remote');
-        const res = await runSweepForTenant(tid, now);
-        slaAlertsSent += res.slaSent;
-        followUpAlertsSent += res.followUpSent;
+        const res = await runSweepForTenant(opts.tenantId, now);
+        return {
+          scannedTenants: 1,
+          slaAlertsSent: res.slaSent,
+          followUpAlertsSent: res.followUpSent,
+        };
+      }
+
+      // 游标分页全量遍历候选租户 + 单租户异常隔离，防止 >200 户饥饿或单租户报错中断全平台告警（D-08）
+      let afterTenantId: TenantId | undefined;
+      for (let page = 0; page < 40; page++) {
+        const tenantIds = await withPlatformAdminTransaction(deps.db, (tx) =>
+          leadRepository.listSlaCandidateTenantsPlatform(tx, now, 200, undefined, afterTenantId),
+        );
+        if (tenantIds.length === 0) break;
+        afterTenantId = tenantIds[tenantIds.length - 1]!;
+        scannedTenants += tenantIds.length;
+
+        for (const tid of tenantIds) {
+          await opts?.guard?.checkpoint('remote');
+          try {
+            const res = await runSweepForTenant(tid, now);
+            slaAlertsSent += res.slaSent;
+            followUpAlertsSent += res.followUpSent;
+          } catch (err) {
+            deps.logger?.warn({ err, tenantId: tid }, '线索 SLA 巡检单租户失败，已隔离跳过');
+          }
+        }
+        if (tenantIds.length < 200) break;
       }
 
       return {
-        scannedTenants: tenantIds.length,
+        scannedTenants,
         slaAlertsSent,
         followUpAlertsSent,
       };

@@ -125,7 +125,15 @@ export function registerMerchantOrderRoutes(
 
   app.post(
     '/orders/:orderId/sync-status',
-    { preHandler: [deps.guards.requireMerchantAuth({ permission: 'billing.view' })] },
+    {
+      preHandler: [
+        deps.guards.requireMerchantAuth({
+          permission: 'billing.view',
+          isWriteAction: true,
+          allowFrozenReadonly: true,
+        }),
+      ],
+    },
     async (req) => {
       const { orderId: rawOrderId } = req.params as { orderId: string };
       const orderId = OrderIdSchema.parse(rawOrderId);

@@ -1,4 +1,4 @@
-import type { AnyDbTx, OrderItemSnapshot } from '@lingshu/db';
+import type { OrderItemSnapshot, TenantTx } from '@lingshu/db';
 import type {
   OrderFulfillmentStatus,
   OrderId,
@@ -94,5 +94,5 @@ export interface RefundOrderEntity {
   readonly updatedAt: Date;
 }
 
-/** 订单事务句柄：统一承载真实 PG 数据库事务（899 T5 移除已淘汰的 __inMemoryTx） */
-export type OrderTxHandle = AnyDbTx;
+/** 订单事务句柄：统一承载真实 PG 租户事务（编译期强约束为 TenantTx） */
+export type OrderTxHandle = TenantTx;

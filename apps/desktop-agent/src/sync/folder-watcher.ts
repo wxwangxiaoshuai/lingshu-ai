@@ -60,6 +60,7 @@ export class NativeFolderWatcherManager {
           );
         });
         w.on('error', () => {
+          this.removeWatcher(folderId);
           this.callbacks.onDirectoryMissing(folderId);
         });
         this.watchers.set(folderId, w);
@@ -72,6 +73,24 @@ export class NativeFolderWatcherManager {
     if (this.watchers.size > 0 && !this.healthTimer) {
       this.healthTimer = setInterval(() => void this.checkDirectoriesAlive(), HEALTH_POLL_MS);
     } else if (this.watchers.size === 0 && this.healthTimer) {
+      clearInterval(this.healthTimer);
+      this.healthTimer = null;
+    }
+  }
+
+  private removeWatcher(folderId: string): void {
+    const w = this.watchers.get(folderId);
+    if (w) {
+      try { w.close(); } catch { /* ignore */ }
+      this.watchers.delete(folderId);
+    }
+    this.watchedRoots.delete(folderId);
+    const t = this.timers.get(folderId);
+    if (t) {
+      clearTimeout(t);
+      this.timers.delete(folderId);
+    }
+    if (this.watchers.size === 0 && this.healthTimer) {
       clearInterval(this.healthTimer);
       this.healthTimer = null;
     }
@@ -90,9 +109,11 @@ export class NativeFolderWatcherManager {
   }
 
   private async checkDirectoriesAlive(): Promise<void> {
-    for (const [folderId, realPath] of this.watchedRoots.entries()) {
+    for (const [folderId, realPath] of Array.from(this.watchedRoots.entries())) {
       const st = await fsp.stat(realPath).catch(() => null);
       if (!st?.isDirectory()) {
+        // 探测到目录缺失后立即关闭并摘除句柄，防止每 30s 死循环触发 PATCH + bootstrap（D-09）
+        this.removeWatcher(folderId);
         this.callbacks.onDirectoryMissing(folderId);
       }
     }

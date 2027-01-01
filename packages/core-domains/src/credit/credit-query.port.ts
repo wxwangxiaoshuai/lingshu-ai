@@ -96,7 +96,7 @@ export function createCreditQueryPort(store: CreditStorePort): CreditQueryPort {
   async function loadSummary(tenantId: TenantId, asAdmin: boolean): Promise<CreditAccountSummary> {
     const now = new Date();
     const sevenDaysLater = now.getTime() + SEVEN_DAYS_MS;
-    const runTx = async (tx: import('./domain/credit.types.js').CreditTxHandle): Promise<CreditAccountSummary> => {
+    const runTx = async (tx: import('@lingshu/db').AnyDbTx): Promise<CreditAccountSummary> => {
       const acc = await store.findAccount(tx, tenantId);
       if (!acc) {
         return {

@@ -666,6 +666,9 @@ export function createContractLedgerService(deps: {
         loadStoreNameMap(ctx.tenantId),
       ]);
       if (!row) throw AppError.notFound('客诉研判记录不存在');
+      if (row.caseType === 'LABOR_DISMISS' && ctx.role !== 'tenant_owner') {
+        throw AppError.forbidden('员工辞退赔偿与解除合同纠纷仅限企业主理人查看');
+      }
       assertLedgerRecordScope(ctx, row.storeId);
 
       const facts = row.facts ?? {};
@@ -701,6 +704,9 @@ export function createContractLedgerService(deps: {
         legalDisputeCaseRepository.findById(tx, ctx.tenantId, disputeId),
       );
       if (!existing) throw AppError.notFound('客诉研判记录不存在');
+      if (existing.caseType === 'LABOR_DISMISS' && ctx.role !== 'tenant_owner') {
+        throw AppError.forbidden('员工辞退赔偿与解除合同纠纷仅限企业主理人处理');
+      }
       assertLedgerRecordScope(ctx, existing.storeId);
 
       await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>

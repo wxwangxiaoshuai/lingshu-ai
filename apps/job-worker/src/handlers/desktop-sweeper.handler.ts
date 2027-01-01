@@ -79,8 +79,28 @@ export interface DesktopSweeperViralSettledHook {
   }): Promise<void>;
 }
 
+export interface DesktopSweeperCommentScanSettledHook {
+  (payload: {
+    readonly tenantId: TenantId;
+    readonly desktopExecutionId: string;
+    readonly succeeded: false;
+    readonly failureReasonZh: string;
+  }): Promise<void>;
+}
+
+export interface DesktopSweeperPoiReviewsSettledHook {
+  (payload: {
+    readonly tenantId: TenantId;
+    readonly executionId: string;
+    readonly snapshotId: string;
+    readonly status: 'CANCELLED' | 'FAILED';
+    readonly platform: 'dianping' | 'douyin';
+    readonly errorMessage: string;
+  }): Promise<void>;
+}
+
 /**
- * 守护任务 1（每 5 分钟）：扫描离线待领超过 24h 的任务 -> EXPIRED + signalTurn(FAILED) + 管家播报 + GEO 终态入队
+ * 守护任务 1（每 5 分钟）：扫描离线待领超过 24h 的任务 -> EXPIRED + signalTurn(FAILED) + 管家播报 + 4 域终态入队
  * （绝不触 ManualReconcile；支持分布式锁、稳定 (ts, id) 游标与按租户异常隔离）
  */
 export async function runDesktopOfflineQueueSweeper(deps: {
@@ -90,6 +110,8 @@ export async function runDesktopOfflineQueueSweeper(deps: {
   readonly logger?: Logger;
   readonly enqueueGeoDesktopSettled?: DesktopSweeperGeoSettledHook;
   readonly enqueueViralDesktopSettled?: DesktopSweeperViralSettledHook;
+  readonly enqueueCommentScanSettled?: DesktopSweeperCommentScanSettledHook;
+  readonly enqueueMapPoiReviewsSettled?: DesktopSweeperPoiReviewsSettledHook;
   readonly pushBriefNotification?: (
     tenantId: TenantId,
     payload: { readonly code: string; readonly taskTitle: string },
@@ -100,6 +122,7 @@ export async function runDesktopOfflineQueueSweeper(deps: {
     const now = deps.now ?? new Date();
     let expiredCount = 0;
     let cursor: { readonly ts: Date; readonly id: string } | undefined;
+    const failedTenants = new Set<TenantId>();
 
     for (let round = 0; round < MAX_BATCHES_PER_TICK; round++) {
       const expiredBatch = await withPlatformAdminTransaction(deps.db, (tx) =>
@@ -111,6 +134,7 @@ export async function runDesktopOfflineQueueSweeper(deps: {
 
       const byTenant = groupByTenant(expiredBatch);
       for (const [tenantId, items] of byTenant) {
+        if (failedTenants.has(tenantId)) continue;
         const wakes: AgentTurnId[] = [];
         const expiredForBrief: DesktopSweeperCandidate[] = [];
         const geoSettledList: Array<{
@@ -124,6 +148,20 @@ export async function runDesktopOfflineQueueSweeper(deps: {
           readonly desktopExecutionId: string;
           readonly publishItemId?: string;
           readonly terminalClass: 'EXPIRED';
+        }> = [];
+        const commentScanSettledList: Array<{
+          readonly tenantId: TenantId;
+          readonly desktopExecutionId: string;
+          readonly succeeded: false;
+          readonly failureReasonZh: string;
+        }> = [];
+        const poiReviewsSettledList: Array<{
+          readonly tenantId: TenantId;
+          readonly executionId: string;
+          readonly snapshotId: string;
+          readonly status: 'CANCELLED';
+          readonly platform: 'dianping' | 'douyin';
+          readonly errorMessage: string;
         }> = [];
 
         try {
@@ -156,7 +194,26 @@ export async function runDesktopOfflineQueueSweeper(deps: {
                 });
               }
 
-              if (updated.ledgerEntryId) {
+              if (updated.actionCode === 'comments.scan') {
+                commentScanSettledList.push({
+                  tenantId,
+                  desktopExecutionId: updated.id,
+                  succeeded: false,
+                  failureReasonZh: '桌面端超过 24 小时未上线，离线待领评论巡检已自动作废',
+                });
+              }
+              if (updated.actionCode === 'poi.reviews.scan' && typeof updated.argsJson?.['snapshotId'] === 'string') {
+                poiReviewsSettledList.push({
+                  tenantId,
+                  executionId: updated.id,
+                  snapshotId: updated.argsJson['snapshotId'] as string,
+                  status: 'CANCELLED',
+                  platform: updated.argsJson['platform'] === 'douyin' ? 'douyin' : 'dianping',
+                  errorMessage: '桌面端超过 24 小时未上线，离线待领 POI 评价采集已自动作废',
+                });
+              }
+
+              if (updated.ledgerEntryId && updated.actionCode !== 'comments.scan' && updated.actionCode !== 'poi.reviews.scan') {
                 const sig = await agentSignalRepository.signalTurn(tx, tenantId, {
                   signalKey: SignalKeys.exec(updated.ledgerEntryId as AgentLedgerEntryId),
                   idempotencyKey: `desktop_expired:${updated.id}`,
@@ -173,6 +230,7 @@ export async function runDesktopOfflineQueueSweeper(deps: {
             }
           });
         } catch (err) {
+          failedTenants.add(tenantId);
           deps.logger?.error({ err, tenantId, itemCount: items.length }, '桌面端离线队列过期清扫单租户事务失败，已隔离跳过');
           continue;
         }
@@ -182,6 +240,12 @@ export async function runDesktopOfflineQueueSweeper(deps: {
         }
         if (viralSettledList.length > 0 && deps.enqueueViralDesktopSettled) {
           await Promise.allSettled(viralSettledList.map((p) => deps.enqueueViralDesktopSettled!(p)));
+        }
+        if (commentScanSettledList.length > 0 && deps.enqueueCommentScanSettled) {
+          await Promise.allSettled(commentScanSettledList.map((p) => deps.enqueueCommentScanSettled!(p)));
+        }
+        if (poiReviewsSettledList.length > 0 && deps.enqueueMapPoiReviewsSettled) {
+          await Promise.allSettled(poiReviewsSettledList.map((p) => deps.enqueueMapPoiReviewsSettled!(p)));
         }
         if (wakes.length > 0) {
           const pubRes = await Promise.allSettled(
@@ -227,6 +291,8 @@ export async function runDesktopRunningTimeoutSweeper(deps: {
   readonly logger?: Logger;
   readonly enqueueGeoDesktopSettled?: DesktopSweeperGeoSettledHook;
   readonly enqueueViralDesktopSettled?: DesktopSweeperViralSettledHook;
+  readonly enqueueCommentScanSettled?: DesktopSweeperCommentScanSettledHook;
+  readonly enqueueMapPoiReviewsSettled?: DesktopSweeperPoiReviewsSettledHook;
   readonly now?: Date;
 }): Promise<{ readonly failedCount: number; readonly reconciledCount: number }> {
   return runWithOptionalLock(
@@ -239,6 +305,7 @@ export async function runDesktopRunningTimeoutSweeper(deps: {
       let failedCount = 0;
       let reconciledCount = 0;
       let cursor: { readonly ts: Date; readonly id: string } | undefined;
+      const failedTenants = new Set<TenantId>();
 
       for (let round = 0; round < MAX_BATCHES_PER_TICK; round++) {
         const timedOutBatch = await withPlatformAdminTransaction(deps.db, (tx) =>
@@ -250,6 +317,7 @@ export async function runDesktopRunningTimeoutSweeper(deps: {
 
         const byTenant = groupByTenant(timedOutBatch);
         for (const [tenantId, items] of byTenant) {
+          if (failedTenants.has(tenantId)) continue;
           const wakes: AgentTurnId[] = [];
           const committedSessions: Array<{ sessionId: SessionId; lastSeq: number }> = [];
           const geoSettledList: Array<{
@@ -263,6 +331,20 @@ export async function runDesktopRunningTimeoutSweeper(deps: {
             readonly desktopExecutionId: string;
             readonly publishItemId?: string;
             readonly terminalClass: 'RECONCILE_REQUIRED';
+          }> = [];
+          const commentScanSettledList: Array<{
+            readonly tenantId: TenantId;
+            readonly desktopExecutionId: string;
+            readonly succeeded: false;
+            readonly failureReasonZh: string;
+          }> = [];
+          const poiReviewsSettledList: Array<{
+            readonly tenantId: TenantId;
+            readonly executionId: string;
+            readonly snapshotId: string;
+            readonly status: 'FAILED';
+            readonly platform: 'dianping' | 'douyin';
+            readonly errorMessage: string;
           }> = [];
 
           try {
@@ -294,7 +376,25 @@ export async function runDesktopRunningTimeoutSweeper(deps: {
                       terminalClass: 'RECONCILE_REQUIRED',
                     });
                   }
-                  if (failed.ledgerEntryId) {
+                  if (failed.actionCode === 'comments.scan') {
+                    commentScanSettledList.push({
+                      tenantId,
+                      desktopExecutionId: failed.id,
+                      succeeded: false,
+                      failureReasonZh: '本机人工验证超时，评论巡检已安全终止',
+                    });
+                  }
+                  if (failed.actionCode === 'poi.reviews.scan' && typeof failed.argsJson?.['snapshotId'] === 'string') {
+                    poiReviewsSettledList.push({
+                      tenantId,
+                      executionId: failed.id,
+                      snapshotId: failed.argsJson['snapshotId'] as string,
+                      status: 'FAILED',
+                      platform: failed.argsJson['platform'] === 'douyin' ? 'douyin' : 'dianping',
+                      errorMessage: '本机人工验证超时，POI 评价采集已安全终止',
+                    });
+                  }
+                  if (failed.ledgerEntryId && failed.actionCode !== 'comments.scan' && failed.actionCode !== 'poi.reviews.scan') {
                     const sig = await agentSignalRepository.signalTurn(tx, tenantId, {
                       signalKey: SignalKeys.exec(failed.ledgerEntryId as AgentLedgerEntryId),
                       idempotencyKey: `desktop_human_timeout:${failed.id}`,
@@ -334,6 +434,24 @@ export async function runDesktopRunningTimeoutSweeper(deps: {
                       terminalClass: 'RECONCILE_REQUIRED',
                     });
                   }
+                  if (reconciled.actionCode === 'comments.scan') {
+                    commentScanSettledList.push({
+                      tenantId,
+                      desktopExecutionId: reconciled.id,
+                      succeeded: false,
+                      failureReasonZh: '桌面端执行失联超时，评论巡检已中止',
+                    });
+                  }
+                  if (reconciled.actionCode === 'poi.reviews.scan' && typeof reconciled.argsJson?.['snapshotId'] === 'string') {
+                    poiReviewsSettledList.push({
+                      tenantId,
+                      executionId: reconciled.id,
+                      snapshotId: reconciled.argsJson['snapshotId'] as string,
+                      status: 'FAILED',
+                      platform: reconciled.argsJson['platform'] === 'douyin' ? 'douyin' : 'dianping',
+                      errorMessage: '桌面端执行失联超时，POI 评价采集已中止',
+                    });
+                  }
                   if (reconciled.turnId && reconciled.ledgerEntryId) {
                     const downgraded = await downgradeHandsEntryToReconcileInTx(
                       tx,
@@ -352,6 +470,7 @@ export async function runDesktopRunningTimeoutSweeper(deps: {
               }
             });
           } catch (err) {
+            failedTenants.add(tenantId);
             deps.logger?.error({ err, tenantId, itemCount: items.length }, '桌面端在线超时清扫单租户事务失败，已隔离跳过');
             continue;
           }
@@ -361,6 +480,12 @@ export async function runDesktopRunningTimeoutSweeper(deps: {
           }
           if (viralSettledList.length > 0 && deps.enqueueViralDesktopSettled) {
             await Promise.allSettled(viralSettledList.map((p) => deps.enqueueViralDesktopSettled!(p)));
+          }
+          if (commentScanSettledList.length > 0 && deps.enqueueCommentScanSettled) {
+            await Promise.allSettled(commentScanSettledList.map((p) => deps.enqueueCommentScanSettled!(p)));
+          }
+          if (poiReviewsSettledList.length > 0 && deps.enqueueMapPoiReviewsSettled) {
+            await Promise.allSettled(poiReviewsSettledList.map((p) => deps.enqueueMapPoiReviewsSettled!(p)));
           }
           if (committedSessions.length > 0) {
             const pubRes = await Promise.allSettled(

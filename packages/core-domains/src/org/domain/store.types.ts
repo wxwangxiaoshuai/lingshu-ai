@@ -1,3 +1,4 @@
+import type { TenantTx } from '@lingshu/db';
 import type { StoreId, StoreStatus, TenantId, UserId } from '@lingshu/shared';
 
 export interface StoreManageEntity {
@@ -55,6 +56,6 @@ export interface StoreDataStorePort {
   freezeStoreAtomic(tenantId: TenantId, storeId: StoreId): Promise<FreezeStoreAtomicResult>;
   restoreStoreAtomic(tenantId: TenantId, storeId: StoreId): Promise<StoreManageEntity>;
   softDeleteStoreAtomic(tenantId: TenantId, storeId: StoreId): Promise<void>;
-  findStoreBasic(tenantId: TenantId, storeId: StoreId, tx?: unknown, protectAssociation?: boolean): Promise<StoreBasicInfo | null>;
-  listStoresMap(tenantId: TenantId, tx?: unknown): Promise<Map<StoreId, StoreBasicInfo>>;
+  findStoreBasic(tenantId: TenantId, storeId: StoreId, tx?: TenantTx, protectAssociation?: boolean): Promise<StoreBasicInfo | null>;
+  listStoresMap(tenantId: TenantId, tx?: TenantTx): Promise<Map<StoreId, StoreBasicInfo>>;
 }

@@ -35,6 +35,9 @@ import {
   kickRevokedDesktopDevice,
   publishDesktopUnbindFollowups,
   settleDesktopUnbindInTx,
+  type CommentScanSettledItem,
+  type PoiReviewsSettledItem,
+  type ViralDesktopSettledItem,
 } from './desktop-unbind.js';
 
 type DesktopRedisClient = RedisHandle['client'];
@@ -49,6 +52,9 @@ export interface AdminDesktopServiceDeps {
     readonly probeResultId?: string;
     readonly terminalClass: 'CANCELLED' | 'RECONCILE_REQUIRED';
   }) => Promise<void>;
+  readonly enqueueViralDesktopSettled?: (payload: ViralDesktopSettledItem) => Promise<void>;
+  readonly enqueueCommentScanSettled?: (payload: CommentScanSettledItem) => Promise<void>;
+  readonly enqueueMapPoiReviewsSettled?: (payload: PoiReviewsSettledItem) => Promise<void>;
 }
 
 async function mgetOnline(
@@ -57,11 +63,15 @@ async function mgetOnline(
 ): Promise<Map<string, boolean>> {
   const online = new Map<string, boolean>();
   if (rows.length === 0) return online;
-  const keys = rows.map((row) => RedisKeys.desktopOnline(row.tenantId as TenantId, row.id));
-  const values = await redis.mget(...keys);
-  rows.forEach((row, index) => {
-    online.set(row.id, Boolean(values[index]));
-  });
+  const CHUNK_SIZE = 500;
+  for (let offset = 0; offset < rows.length; offset += CHUNK_SIZE) {
+    const slice = rows.slice(offset, offset + CHUNK_SIZE);
+    const keys = slice.map((row) => RedisKeys.desktopOnline(row.tenantId as TenantId, row.id));
+    const values = await redis.mget(...keys);
+    slice.forEach((row, index) => {
+      online.set(row.id, Boolean(values[index]));
+    });
+  }
   return online;
 }
 
@@ -249,6 +259,15 @@ export function createAdminDesktopService(deps: AdminDesktopServiceDeps) {
 
       if (settled.geoSettledItems.length > 0 && deps.enqueueGeoDesktopSettled) {
         await Promise.allSettled(settled.geoSettledItems.map((p) => deps.enqueueGeoDesktopSettled!(p)));
+      }
+      if (settled.viralSettledItems.length > 0 && deps.enqueueViralDesktopSettled) {
+        await Promise.allSettled(settled.viralSettledItems.map((p) => deps.enqueueViralDesktopSettled!(p)));
+      }
+      if (settled.commentScanSettledItems.length > 0 && deps.enqueueCommentScanSettled) {
+        await Promise.allSettled(settled.commentScanSettledItems.map((p) => deps.enqueueCommentScanSettled!(p)));
+      }
+      if (settled.poiReviewsSettledItems.length > 0 && deps.enqueueMapPoiReviewsSettled) {
+        await Promise.allSettled(settled.poiReviewsSettledItems.map((p) => deps.enqueueMapPoiReviewsSettled!(p)));
       }
       await kickRevokedDesktopDevice({
         redis: deps.redis,

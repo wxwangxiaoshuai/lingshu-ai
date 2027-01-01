@@ -1,6 +1,6 @@
 import { AppError, BatchGenerateGeoSyndicateBodySchema, type GeoKeywordId } from '@lingshu/shared';
 import type { FastifyInstance, FastifyReply } from 'fastify';
-import { activeStore, assertGeoResource } from './geo-scope.js';
+import { activeStore, assertGeoResources } from './geo-scope.js';
 import type { MerchantGeoRoutesDeps } from './merchant-geo.routes.js';
 
 function writeSse(reply: FastifyReply, event: string, data: unknown) {
@@ -14,13 +14,11 @@ function writeSse(reply: FastifyReply, event: string, data: unknown) {
 export function registerMerchantGeoSyndicateStreamRoute(app: FastifyInstance, deps: MerchantGeoRoutesDeps): void {
   app.post(
     '/geo/syndicate/batch-generate/stream',
-    { preHandler: [deps.guards.requireMerchantAuth({ permission: 'content.generate' })] },
+    { preHandler: [deps.guards.requireMerchantAuth({ permission: 'content.generate', isWriteAction: true })] },
     async (req, reply) => {
       const body = BatchGenerateGeoSyndicateBodySchema.parse(req.body ?? {});
       const keywordIds = (body.keywordIds ?? (body.keywordId ? [body.keywordId] : [])) as GeoKeywordId[];
-      for (const kwId of keywordIds) {
-        await assertGeoResource(deps, req.tenantContext!, 'term', kwId);
-      }
+      await assertGeoResources(deps, req.tenantContext!, 'term', keywordIds);
 
       reply.hijack();
       reply.raw.writeHead(200, {

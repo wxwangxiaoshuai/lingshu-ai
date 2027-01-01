@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, inArray, isNull, lt, ne, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, ne, sql, type SQL } from 'drizzle-orm';
 import {
   IdFactory,
   type CommentActionStatus,
@@ -163,11 +163,15 @@ export const commentMiningRepository = {
     tx: PlatformTx,
     cutoff: Date,
     limit = 50,
+    afterId?: CommentScanBatchId,
   ): Promise<CommentScanBatchRow[]> {
+    const conds = [eq(commentScanBatches.status, 'RUNNING'), lt(commentScanBatches.createdAt, cutoff)];
+    if (afterId) conds.push(gt(commentScanBatches.id, afterId));
     return tx
       .select()
       .from(commentScanBatches)
-      .where(and(eq(commentScanBatches.status, 'RUNNING'), lt(commentScanBatches.createdAt, cutoff)))
+      .where(and(...conds))
+      .orderBy(asc(commentScanBatches.id))
       .limit(limit);
   },
 

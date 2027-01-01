@@ -1305,7 +1305,8 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
     exposedHeaders: [MERCHANT_CONTEXT_HEADER],
   });
   await app.register(cookie, { secret: env.COOKIE_SECRET });
-  await app.register(websocket);
+  // 限制单帧最大 512 KiB（远大于 HandsResultPayloadSchema.output 200K 上限，防止单连接超大包体 OOM）
+  await app.register(websocket, { options: { maxPayload: 512 * 1024 } });
 
   // Feature 935：初始化桌面端服务、跨实例 RPC 网关与 WSS 网关（挂载在根 app 避免 /api/v1/merchant 前缀污染）
   const desktopInstanceId = process.env.HOSTNAME ?? `api-${process.pid}`;
@@ -1435,12 +1436,18 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
       logger,
       instanceId: desktopInstanceId,
       enqueueGeoDesktopSettled,
+      enqueueViralDesktopSettled,
+      enqueueCommentScanSettled,
+      enqueueMapPoiReviewsSettled,
     });
     adminDesktopService = createAdminDesktopService({
       db: dbHandle.db,
       redis: redisHandle.client,
       logger,
       enqueueGeoDesktopSettled,
+      enqueueViralDesktopSettled,
+      enqueueCommentScanSettled,
+      enqueueMapPoiReviewsSettled,
     });
     desktopRpcSub = redisHandle.client.duplicate();
     desktopHandsGateway = await createRedisDesktopHandsGateway({
@@ -2180,6 +2187,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
               })
             : undefined;
         registerMerchantCommentMiningRoutes(merchantApp, {
+          guards,
           db: dbHandle.db,
           commentMiningService,
           slotSelector: commentSlotSelector,
@@ -2206,7 +2214,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
           handsGateway: desktopHandsGateway,
           modelRuntime: modelRuntimeCenter?.client,
         });
-        registerMerchantMapRoutes(merchantApp, mapRadarModule);
+        registerMerchantMapRoutes(merchantApp, { guards, ...mapRadarModule });
 
         // Feature 934：无官网 GEO 三明治获客系统三域路由与独立 SSR 实例（完整注入 980 合规、积分预检、935 派发与异步队列）
         geoLeadIngestPort = leadIngestPort;

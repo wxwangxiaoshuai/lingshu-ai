@@ -40,6 +40,7 @@ export function registerMerchantSubscriptionRoutes(
   const viewAuth = deps.guards.requireMerchantAuth({ permission: 'billing.view', allowFrozenReadonly: true });
   const manageReadAllowFrozen = deps.guards.requireMerchantAuth({
     permission: 'billing.manage',
+    isWriteAction: false,
     allowFrozenReadonly: true,
   });
   const manageWriteAllowFrozen = deps.guards.requireMerchantAuth({
@@ -47,7 +48,7 @@ export function registerMerchantSubscriptionRoutes(
     isWriteAction: true,
     allowFrozenReadonly: true,
   });
-  const manageRead = deps.guards.requireMerchantAuth({ permission: 'billing.manage' });
+  const manageRead = deps.guards.requireMerchantAuth({ permission: 'billing.manage', isWriteAction: false });
   const manageWrite = deps.guards.requireMerchantAuth({ permission: 'billing.manage', isWriteAction: true });
 
   app.get('/subscriptions/current', { preHandler: [viewAuth] }, async (req) => {

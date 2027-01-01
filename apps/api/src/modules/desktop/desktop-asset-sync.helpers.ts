@@ -170,8 +170,8 @@ export function serializeFolderView(
     locationHint: row.locationHint,
     isDefaultDropBox: row.isDefaultDropBox,
     autoWatchEnabled: row.autoWatchEnabled,
-    /** 降级软收敛：套餐不允许时自动失效，但保留用户偏好开关供续费恢复 */
-    autoWatchEffective: entitlements.allowAutoWatch && row.autoWatchEnabled,
+    /** 降级软收敛：套餐不允许或目录非 ACTIVE（如 DIRECTORY_MISSING）时自动失效，但保留用户偏好开关供恢复 */
+    autoWatchEffective: entitlements.allowAutoWatch && row.autoWatchEnabled && row.status === 'ACTIVE',
     status: row.status,
     lastSyncAt: row.lastSyncAt ? row.lastSyncAt.toISOString() : null,
     lastSyncStatus: row.lastSyncStatus ?? null,

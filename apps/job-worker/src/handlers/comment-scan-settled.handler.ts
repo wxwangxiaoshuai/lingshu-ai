@@ -275,40 +275,55 @@ export async function finalizeCommentPatrolRun(
   });
 }
 
-/** 10 分钟超时 RUNNING 批次守护回收（标记 FAILED 不占配额并触发 946 齐备汇总） */
+/** 10 分钟超时 RUNNING 批次守护回收（游标分页 + 单条异常隔离，防饥饿与级联中止 · D-08） */
 export async function sweepTimedOutCommentScanBatches(
   deps: Pick<CommentScanSettledHandlerDeps, 'db' | 'routineService' | 'logger'>,
   timeoutMs = 10 * 60 * 1000,
 ): Promise<number> {
   const cutoff = new Date(Date.now() - timeoutMs);
-  const stale = await withPlatformAdminTransaction(deps.db, (tx) =>
-    commentMiningRepository.listTimedOutRunningBatchesPlatform(tx, cutoff, 50),
-  );
-  if (stale.length === 0) return 0;
+  let totalSettled = 0;
+  let afterId: import('@lingshu/shared').CommentScanBatchId | undefined;
 
-  for (const batch of stale) {
-    await withTenantTransaction(deps.db, batch.tenantId, (tx) =>
-      commentMiningRepository.updateBatchSettlement(tx, batch.tenantId, batch.id, {
-        status: 'FAILED',
-        totalScanned: 0,
-        newDedupedCount: 0,
-        highIntentCount: 0,
-        localHighCount: 0,
-        mediumIntentCount: 0,
-        lockedCount: 0,
-        riskCircuitOpen: false,
-        atmosphereSummary: '巡检超时未收到桌面端回执，已自动释放本次配额',
-      }),
+  for (let page = 0; page < 20; page++) {
+    const stale = await withPlatformAdminTransaction(deps.db, (tx) =>
+      commentMiningRepository.listTimedOutRunningBatchesPlatform(tx, cutoff, 50, afterId),
     );
-    if (batch.routineId && batch.routineRunId) {
-      await finalizeCommentPatrolRun(deps, {
-        tenantId: batch.tenantId,
-        routineId: batch.routineId,
-        routineRunId: batch.routineRunId,
-      }).catch((err) => deps.logger.warn({ err, batchId: batch.id }, '超时回收触发 946 汇总失败'));
+    if (stale.length === 0) break;
+    afterId = stale[stale.length - 1]!.id;
+
+    for (const batch of stale) {
+      try {
+        await withTenantTransaction(deps.db, batch.tenantId, (tx) =>
+          commentMiningRepository.updateBatchSettlement(tx, batch.tenantId, batch.id, {
+            status: 'FAILED',
+            totalScanned: 0,
+            newDedupedCount: 0,
+            highIntentCount: 0,
+            localHighCount: 0,
+            mediumIntentCount: 0,
+            lockedCount: 0,
+            riskCircuitOpen: false,
+            atmosphereSummary: '巡检超时未收到桌面端回执，已自动释放本次配额',
+          }),
+        );
+        totalSettled += 1;
+        if (batch.routineId && batch.routineRunId) {
+          await finalizeCommentPatrolRun(deps, {
+            tenantId: batch.tenantId,
+            routineId: batch.routineId,
+            routineRunId: batch.routineRunId,
+          }).catch((err) => deps.logger.warn({ err, batchId: batch.id }, '超时回收触发 946 汇总失败'));
+        }
+      } catch (err) {
+        deps.logger.warn(
+          { err, tenantId: batch.tenantId, batchId: batch.id },
+          '超时回收单个评论巡检批次异常，已隔离跳过',
+        );
+      }
     }
+    if (stale.length < 50) break;
   }
-  return stale.length;
+  return totalSettled;
 }
 
 /** BullMQ comment-scan-settled 消费者工厂 */

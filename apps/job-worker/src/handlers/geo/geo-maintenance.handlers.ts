@@ -339,26 +339,35 @@ export function createGeoMaintenanceHandlers(deps: GeoMaintenanceHandlersDeps): 
 
     try {
       const cutoff = new Date(Date.now() - 60_000);
-      const dueRows = await withPlatformAdminTransaction(deps.db, (ptx) =>
-        geoPublicRepository.listDueScheduledSyndicateContentsPlatform(ptx, cutoff, 100),
-      );
+      let scanned = 0;
       let dispatchedCount = 0;
       let skippedCount = 0;
-      for (const row of dueRows) {
-        await lockHandle.checkpoint('remote');
-        try {
-          const res = await syndicateService.executeScheduledDispatch(
-            row.tenantId,
-            row.id,
-            row.scheduleNonce,
-          );
-          if (res.skipped) skippedCount += 1;
-          else dispatchedCount += 1;
-        } catch (err) {
-          deps.logger.warn({ err, tenantId: row.tenantId, contentId: row.id }, '错峰扫表补派单条失败（已隔离跳过）');
+      let afterId: import('@lingshu/shared').GeoSyndicateContentId | undefined;
+      for (let page = 0; page < 20; page++) {
+        const dueRows = await withPlatformAdminTransaction(deps.db, (ptx) =>
+          geoPublicRepository.listDueScheduledSyndicateContentsPlatform(ptx, cutoff, 100, afterId),
+        );
+        if (dueRows.length === 0) break;
+        afterId = dueRows[dueRows.length - 1]!.id;
+        scanned += dueRows.length;
+
+        for (const row of dueRows) {
+          await lockHandle.checkpoint('remote');
+          try {
+            const res = await syndicateService.executeScheduledDispatch(
+              row.tenantId,
+              row.id,
+              row.scheduleNonce,
+            );
+            if (res.skipped) skippedCount += 1;
+            else dispatchedCount += 1;
+          } catch (err) {
+            deps.logger.warn({ err, tenantId: row.tenantId, contentId: row.id }, '错峰扫表补派单条失败（已隔离跳过）');
+          }
         }
+        if (dueRows.length < 100) break;
       }
-      return { skipped: false, scanned: dueRows.length, dispatchedCount, skippedCount };
+      return { skipped: false, scanned, dispatchedCount, skippedCount };
     } finally {
       await lockHandle.release().catch((err) => {
         deps.logger.warn({ err }, '释放 geo:syndicate_schedule_sweep_lock 分布式锁失败');

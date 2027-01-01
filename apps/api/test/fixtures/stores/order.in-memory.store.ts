@@ -13,11 +13,11 @@ interface InMemoryScopedTx {
   readonly tenantId: TenantId | null;
 }
 
-function getScopedTenant(tx: OrderTxHandle): TenantId | null {
+function getScopedTenant(tx: unknown): TenantId | null {
   return (tx as InMemoryScopedTx).tenantId ?? null;
 }
 
-function visibleToTx(tx: OrderTxHandle, recordTenantId: TenantId): boolean {
+function visibleToTx(tx: unknown, recordTenantId: TenantId): boolean {
   const scope = getScopedTenant(tx);
   return scope === null || scope === recordTenantId;
 }
@@ -27,12 +27,12 @@ export function createInMemoryOrderStore(state: InMemoryDatabaseState): OrderSto
   return {
     async runInTenantTx(tenantId, fn) {
       const scoped: InMemoryScopedTx = { __inMemoryTx: true, tenantId };
-      return fn(scoped);
+      return fn(scoped as never);
     },
 
     async runInPlatformAdminTx(fn) {
       const scoped: InMemoryScopedTx = { __inMemoryTx: true, tenantId: null };
-      return fn(scoped);
+      return fn(scoped as never);
     },
 
     async runInSavepoint(tx, fn) {

@@ -341,27 +341,32 @@ export function createContractReviewService(deps: {
       // 最前置只读积分余额预检（不再使用旧打包固定价 Hold 或 legal_trial_quotas）
       await assertLegalPrecheckCredits(deps.creditQuery, ctx, 1);
 
-      const nextCounterparty = input.counterpartyName?.trim() ?? existing.counterpartyName;
-      const nextIsNatural =
-        input.isNaturalPerson ?? isLikelyNaturalPerson(nextCounterparty);
-
-      await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
-        legalContractReviewRepository.updateFields(tx, ctx.tenantId, reviewId, {
-          contractType: input.contractType ?? existing.contractType,
-          myPartyRole: input.myPartyRole ?? existing.myPartyRole,
+      const transition = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+        const locked = await legalContractReviewRepository.lockByIdForUpdate(tx, ctx.tenantId, reviewId);
+        if (!locked) throw AppError.notFound('合同审查记录不存在');
+        assertLegalRecordAccess(ctx, locked, 'WRITE');
+        if (locked.status === 'QUEUED' || locked.status === 'RUNNING') {
+          return { alreadyActive: true as const, status: locked.status, prevStatus: locked.status };
+        }
+        const nextCounterparty = input.counterpartyName?.trim() ?? locked.counterpartyName;
+        const nextIsNatural =
+          input.isNaturalPerson ?? isLikelyNaturalPerson(nextCounterparty);
+        await legalContractReviewRepository.updateFields(tx, ctx.tenantId, reviewId, {
+          contractType: input.contractType ?? locked.contractType,
+          myPartyRole: input.myPartyRole ?? locked.myPartyRole,
           counterpartyName: nextCounterparty,
           isNaturalPerson: nextIsNatural,
           storeId:
             input.storeId !== undefined
               ? input.storeId
-              : ((existing.storeId as StoreId | null) ?? null),
-          strictness: input.strictness ?? existing.strictness,
+              : ((locked.storeId as StoreId | null) ?? null),
+          strictness: input.strictness ?? locked.strictness,
           enabledChecklist:
             input.enabledChecklist ??
-            (existing.enabledChecklist.length > 0
-              ? existing.enabledChecklist
-              : getDefaultChecklistByContractType(input.contractType ?? existing.contractType)),
-          customFocus: input.customFocus ?? existing.customFocus,
+            (locked.enabledChecklist.length > 0
+              ? locked.enabledChecklist
+              : getDefaultChecklistByContractType(input.contractType ?? locked.contractType)),
+          customFocus: input.customFocus ?? locked.customFocus,
           status: 'QUEUED',
           currentStep: 1,
           billingStage: 'NONE',
@@ -370,19 +375,38 @@ export function createContractReviewService(deps: {
           qccStagePoints: 0,
           cancelRequestedAt: null,
           errorMessage: null,
-        }),
-      );
+        });
+        return { alreadyActive: false as const, status: 'QUEUED' as const, prevStatus: locked.status };
+      });
+
+      if (transition.alreadyActive) {
+        return { reviewId, status: transition.status, jobId: reviewId };
+      }
 
       let jobId: string = reviewId;
       if (deps.asyncJobs) {
-        jobId = await deps.asyncJobs.enqueueContractReview({
-          tenantId: ctx.tenantId,
-          userId: ctx.userId,
-          role: ctx.role,
-          traceId: ctx.traceId,
-          reviewId,
-          enableCompanyCheck: input.enableCompanyCheck ?? true,
-        });
+        try {
+          jobId = await deps.asyncJobs.enqueueContractReview({
+            tenantId: ctx.tenantId,
+            userId: ctx.userId,
+            role: ctx.role,
+            traceId: ctx.traceId,
+            reviewId,
+            enableCompanyCheck: input.enableCompanyCheck ?? true,
+          });
+        } catch (err) {
+          // 入队失败立即将仍处于 QUEUED 的记录回滚到前序状态，防止永久卡死无法重试（D-07）
+          await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+            const cur = await legalContractReviewRepository.lockByIdForUpdate(tx, ctx.tenantId, reviewId);
+            if (cur && cur.status === 'QUEUED') {
+              await legalContractReviewRepository.updateFields(tx, ctx.tenantId, reviewId, {
+                status: transition.prevStatus,
+                errorMessage: '审查任务入队失败，请稍后重试',
+              });
+            }
+          }).catch(() => undefined);
+          throw err;
+        }
       } else {
         await this.executeReviewPipeline(ctx, reviewId, {
           enableCompanyCheck: input.enableCompanyCheck ?? true,
@@ -639,39 +663,58 @@ export function createContractReviewService(deps: {
       reviewId: LegalContractReviewId,
       input: { readonly companyName: string; readonly isNaturalPerson?: boolean },
     ) {
-      const existing = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
-        legalContractReviewRepository.findById(tx, ctx.tenantId, reviewId),
-      );
-      if (!existing) throw AppError.notFound('合同审查记录不存在');
-      assertLegalRecordAccess(ctx, existing, 'WRITE');
+      const prevSnapshot = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+        const locked = await legalContractReviewRepository.lockByIdForUpdate(tx, ctx.tenantId, reviewId);
+        if (!locked) throw AppError.notFound('合同审查记录不存在');
+        assertLegalRecordAccess(ctx, locked, 'WRITE');
 
-      if (existing.status !== 'AWAITING_COUNTERPARTY_CONFIRM') {
-        throw AppError.validation({ status: ['当前审查任务不在等待相对方确认状态'] });
-      }
-      if (existing.retryCompanyCount >= LEGAL_REVIEW_LIMITS.MAX_COUNTERPARTY_RETRIES) {
-        throw AppError.validation({ retryCompanyCount: ['重试相对方核验次数已达上限（1 次）'] });
-      }
+        if (locked.status !== 'AWAITING_COUNTERPARTY_CONFIRM') {
+          throw AppError.validation({ status: ['当前审查任务不在等待相对方确认状态'] });
+        }
+        if (locked.retryCompanyCount >= LEGAL_REVIEW_LIMITS.MAX_COUNTERPARTY_RETRIES) {
+          throw AppError.validation({ retryCompanyCount: ['重试相对方核验次数已达上限（1 次）'] });
+        }
 
-      await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
-        legalContractReviewRepository.updateFields(tx, ctx.tenantId, reviewId, {
+        await legalContractReviewRepository.updateFields(tx, ctx.tenantId, reviewId, {
           counterpartyName: input.companyName.trim(),
           isNaturalPerson: input.isNaturalPerson ?? false,
-          retryCompanyCount: existing.retryCompanyCount + 1,
+          retryCompanyCount: locked.retryCompanyCount + 1,
           status: 'QUEUED',
           awaitingConfirmUntil: null,
           counterpartyCandidates: [],
-        }),
-      );
+        });
+        return {
+          retryCompanyCount: locked.retryCompanyCount,
+          awaitingConfirmUntil: locked.awaitingConfirmUntil,
+          counterpartyCandidates: locked.counterpartyCandidates,
+        };
+      });
 
       if (deps.asyncJobs) {
-        await deps.asyncJobs.enqueueContractReview({
-          tenantId: ctx.tenantId,
-          userId: ctx.userId,
-          role: ctx.role,
-          traceId: ctx.traceId,
-          reviewId,
-          enableCompanyCheck: true,
-        });
+        try {
+          await deps.asyncJobs.enqueueContractReview({
+            tenantId: ctx.tenantId,
+            userId: ctx.userId,
+            role: ctx.role,
+            traceId: ctx.traceId,
+            reviewId,
+            enableCompanyCheck: true,
+          });
+        } catch (err) {
+          // 入队失败恢复至 AWAITING_COUNTERPARTY_CONFIRM 与原重试计数，防止永久卡死（D-07）
+          await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+            const cur = await legalContractReviewRepository.lockByIdForUpdate(tx, ctx.tenantId, reviewId);
+            if (cur && cur.status === 'QUEUED') {
+              await legalContractReviewRepository.updateFields(tx, ctx.tenantId, reviewId, {
+                status: 'AWAITING_COUNTERPARTY_CONFIRM',
+                retryCompanyCount: prevSnapshot.retryCompanyCount,
+                awaitingConfirmUntil: prevSnapshot.awaitingConfirmUntil,
+                counterpartyCandidates: prevSnapshot.counterpartyCandidates,
+              });
+            }
+          }).catch(() => undefined);
+          throw err;
+        }
       } else {
         await this.executeReviewPipeline(ctx, reviewId, { enableCompanyCheck: true });
       }

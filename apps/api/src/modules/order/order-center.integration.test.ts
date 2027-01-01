@@ -132,7 +132,7 @@ describe('994 PG16 + Redis 7 真库高并发、SAVEPOINT 回滚与双付隔离�
       app.orderCenter.fulfillmentRegistry.register('pg_int', 'SAVEPOINT_CONFLICT', {
         async onOrderPaid({ tx }) {
           // 在 SAVEPOINT 内尝试修改门店名称后抛快照冲突，验证外层 PAID+CONFLICT 提交且门店修改被回滚
-          await storeRepository.update(tx as TenantTx, tenantId, storeId, { name: '不应提交的脏门店名' });
+          await storeRepository.update(tx, tenantId, storeId, { name: '不应提交的脏门店名' });
           throw new OrderSnapshotConflictError('PG SAVEPOINT 冲突验证');
         },
       });

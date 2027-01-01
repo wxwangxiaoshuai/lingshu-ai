@@ -152,8 +152,11 @@ export function useWorkbenchController(opts: {
   const selectRequestIdRef = useRef<number>(0);
   const lastSubmittedRef = useRef(new Map<string, WorkbenchSubmitSnapshot>());
 
-  // 换账号、换企业或切门店时重新加载对应主体的偏好与隔离草稿（AC-09）
+  // 换账号、换企业或切门店时立即中止旧 SSE 连接并重新加载对应主体的隔离草稿（AC-09 / D-10）
   useEffect(() => {
+    sseAbortRef.current?.abort();
+    sseAbortRef.current = null;
+    subscribedSessionRef.current = null;
     setDraft(readScopedDraft(activeSessionIdRef.current ?? '__new__'));
     setCrossStoreNotice(null);
   }, [tenantId, userId, currentStoreId, readScopedDraft]);

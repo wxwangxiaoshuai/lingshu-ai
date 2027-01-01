@@ -1,4 +1,4 @@
-import {activeStore,assertGeoResource,scopedPages,scopedContent} from './geo-scope.js';
+import {activeStore,assertGeoResource,assertGeoResources,scopedPages,scopedContent} from './geo-scope.js';
 import {listGeoIndustryPlaybookCatalog, renderPublicAnchorHtml} from '@lingshu/core-domains/geo';
 import {ApiResult} from '@lingshu/shared';
 import type { FastifyInstance } from 'fastify';
@@ -240,13 +240,11 @@ export function registerMerchantGeoRoutes(app: FastifyInstance, deps: MerchantGe
 
   app.post(
     '/geo/syndicate/batch-generate',
-    { preHandler: [guards.requireMerchantAuth({ permission: 'content.generate' })] },
+    { preHandler: [guards.requireMerchantAuth({ permission: 'content.generate', isWriteAction: true })] },
     async (req) => {
       const body = BatchGenerateGeoSyndicateBodySchema.parse(req.body ?? {});
       const keywordIds = (body.keywordIds ?? (body.keywordId ? [body.keywordId] : [])) as GeoKeywordId[];
-      for (const kwId of keywordIds) {
-        await assertGeoResource(deps, req.tenantContext!, 'term', kwId);
-      }
+      await assertGeoResources(deps, req.tenantContext!, 'term', keywordIds);
       const data = await deps.syndicateService.batchGenerateVariants(req.tenantContext!, {
         keywordIds,
         channels: body.channels,
@@ -285,7 +283,7 @@ export function registerMerchantGeoRoutes(app: FastifyInstance, deps: MerchantGe
 
   app.post(
     '/geo/syndicate/batch-dispatch',
-    { preHandler: [guards.requireMerchantAuth({ permission: 'content.generate' })] },
+    { preHandler: [guards.requireMerchantAuth({ permission: 'content.generate', isWriteAction: true })] },
     async (req) => {
       const body = BatchDispatchGeoSyndicateBodySchema.parse(req.body ?? {});
       // 混合批次在任何单项生效前统一拒绝。
@@ -293,9 +291,12 @@ export function registerMerchantGeoRoutes(app: FastifyInstance, deps: MerchantGe
         body.items.some(({ publishMode }) => publishMode === 'AUTO_PUBLISH' || publishMode === 'WECHAT_MASS_SEND')) {
         throw AppError.forbidden('门店运营仅可保存草稿，正式发布需由老板或店长审批');
       }
-      for (const item of body.items) {
-        await assertGeoResource(deps, req.tenantContext!, 'content', item.contentId);
-      }
+      await assertGeoResources(
+        deps,
+        req.tenantContext!,
+        'content',
+        body.items.map((item) => item.contentId),
+      );
       const data = await deps.syndicateService.batchDispatch(req.tenantContext!, {
         items: body.items.map((item) => ({
           contentId: item.contentId,

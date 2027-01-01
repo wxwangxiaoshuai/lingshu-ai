@@ -43,6 +43,18 @@ export function useDashboardController() {
   const [pinning, setPinning] = useState(false);
   const [refreshingPinId, setRefreshingPinId] = useState<DashboardPinId | null>(null);
   const [deletingPinId, setDeletingPinId] = useState<DashboardPinId | null>(null);
+  const askSeqRef = useRef(0);
+  const pinSeqRef = useRef(0);
+
+  // 切换周期或门店时递增请求序号并清空上一视角问数结果与加载锁，防跨店/跨周期串写及 asking 永久锁死（D-10 / P1-1）
+  useEffect(() => {
+    askSeqRef.current += 1;
+    pinSeqRef.current += 1;
+    setAsking(false);
+    setRefreshingPinId(null);
+    setAskResult(null);
+    setAskNotice(null);
+  }, [range, selectedStoreParam]);
 
   const seqRef = useRef(0);
   const hasLoadedRef = useRef(false);
@@ -97,6 +109,7 @@ export function useDashboardController() {
     const text = (overrideQuestion ?? question).trim();
     if (text.length < 2 || asking) return;
     if (overrideQuestion) setQuestion(overrideQuestion);
+    const reqSeq = ++askSeqRef.current;
     setAsking(true);
     setAskNotice(null);
     try {
@@ -105,8 +118,10 @@ export function useDashboardController() {
         range,
         storeId: snapshot?.scope.selectedStoreId ?? selectedStoreParam,
       });
+      if (reqSeq !== askSeqRef.current) return;
       setAskResult(res);
     } catch (err) {
+      if (reqSeq !== askSeqRef.current) return;
       handleMerchantApiError(err, {
         byCode: {
           BILLING_INSUFFICIENT_CREDITS: (apiErr) => {
@@ -133,7 +148,7 @@ export function useDashboardController() {
         },
       });
     } finally {
-      setAsking(false);
+      if (reqSeq === askSeqRef.current) setAsking(false);
     }
   };
 
@@ -161,21 +176,24 @@ export function useDashboardController() {
   };
 
   const refreshPin = async (pinId: DashboardPinId, nextRange?: DashboardRange) => {
+    const reqSeq = ++pinSeqRef.current;
     setRefreshingPinId(pinId);
     try {
       const updated = await merchantDashboardApi.getPinData(pinId, {
         range: nextRange,
         storeId: snapshot?.scope.selectedStoreId ?? selectedStoreParam,
       });
+      if (reqSeq !== pinSeqRef.current) return;
       setSnapshot((prev) =>
         prev
           ? { ...prev, pins: prev.pins.map((item) => (item.id === pinId ? updated : item)) }
           : prev,
       );
     } catch (err) {
+      if (reqSeq !== pinSeqRef.current) return;
       handleMerchantApiError(err);
     } finally {
-      setRefreshingPinId(null);
+      if (reqSeq === pinSeqRef.current) setRefreshingPinId(null);
     }
   };
 

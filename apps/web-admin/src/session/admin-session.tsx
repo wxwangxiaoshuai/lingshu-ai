@@ -173,8 +173,12 @@ export function AdminSessionProvider(props: {
     }
     try {
       await adminAuthApi.logout();
-    } catch {
-      // 会话已过期时仍清空本地状态
+    } catch (err) {
+      // 仅当服务端明确返回 401（会话已失效）时视作已退出；网络异常或 5xx 严禁吞错伪报成功（D-05）
+      if (!(err instanceof ApiHttpError && err.status === 401)) {
+        toast.error('退出登录请求未到达服务器，服务端会话可能仍有效，请检查网络后重试');
+        return;
+      }
     }
     setRemoteUser(null);
     setRemotePermissions([]);

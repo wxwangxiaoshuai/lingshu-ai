@@ -774,13 +774,17 @@ export function createWecomWorkerHandlers(deps: CreateWecomWorkerHandlersDeps) {
             return { stuckDispatches: sd, stuckMoments: sm, activeDispatches: ad, activeMoments: am, staleSyncs: ss };
           });
 
+        let failedCount = 0;
         await runWithConcurrency(stuckDispatches, 5, async (d) => {
           await wakeupService
             .recoverStuckDispatch(
               { tenantId: d.tenantId, userId: SYSTEM_WECOM_WORKER_USER, role: 'tenant_owner', traceId: IdFactory.trace() },
               d,
             )
-            .catch(() => undefined);
+            .catch((err) => {
+              failedCount += 1;
+              deps.logger.warn({ err, tenantId: d.tenantId, dispatchId: d.id }, '企微僵尸群发恢复失败');
+            });
         });
         await runWithConcurrency(stuckMoments, 5, async (m) => {
           await momentsService
@@ -788,7 +792,10 @@ export function createWecomWorkerHandlers(deps: CreateWecomWorkerHandlersDeps) {
               { tenantId: m.tenantId, userId: SYSTEM_WECOM_WORKER_USER, role: 'tenant_owner', traceId: IdFactory.trace() },
               m,
             )
-            .catch(() => undefined);
+            .catch((err) => {
+              failedCount += 1;
+              deps.logger.warn({ err, tenantId: m.tenantId, momentId: m.id }, '企微僵尸朋友圈恢复失败');
+            });
         });
         await runWithConcurrency(activeDispatches, 5, async (d) => {
           await wakeupService
@@ -796,7 +803,10 @@ export function createWecomWorkerHandlers(deps: CreateWecomWorkerHandlersDeps) {
               { tenantId: d.tenantId, userId: SYSTEM_WECOM_WORKER_USER, role: 'tenant_owner', traceId: IdFactory.trace() },
               d.id,
             )
-            .catch(() => undefined);
+            .catch((err) => {
+              failedCount += 1;
+              deps.logger.warn({ err, tenantId: d.tenantId, dispatchId: d.id }, '企微群发回执轮询失败');
+            });
         });
         await runWithConcurrency(activeMoments, 5, async (m) => {
           await momentsService
@@ -804,7 +814,10 @@ export function createWecomWorkerHandlers(deps: CreateWecomWorkerHandlersDeps) {
               { tenantId: m.tenantId, userId: SYSTEM_WECOM_WORKER_USER, role: 'tenant_owner', traceId: IdFactory.trace() },
               m.id,
             )
-            .catch(() => undefined);
+            .catch((err) => {
+              failedCount += 1;
+              deps.logger.warn({ err, tenantId: m.tenantId, momentId: m.id }, '企微朋友圈回执轮询失败');
+            });
         });
         await runWithConcurrency(staleSyncs, 5, async (s) => {
           const ctx: TenantContext = {
@@ -831,7 +844,10 @@ export function createWecomWorkerHandlers(deps: CreateWecomWorkerHandlersDeps) {
               }),
             );
             if (bumped) {
-              await contactSyncService.executeSyncStep(ctx, s.id).catch(() => undefined);
+              await contactSyncService.executeSyncStep(ctx, s.id).catch((err) => {
+                failedCount += 1;
+                deps.logger.warn({ err, tenantId: s.tenantId, syncId: s.id }, '企微僵尸联系人同步恢复失败');
+              });
             }
           }
         });
@@ -841,34 +857,45 @@ export function createWecomWorkerHandlers(deps: CreateWecomWorkerHandlersDeps) {
           activeDispatches: activeDispatches.length,
           activeMoments: activeMoments.length,
           staleSyncs: staleSyncs.length,
+          failedCount,
         };
       },
     ],
     [
       MAINTENANCE_JOB_NAMES.WECOM_CONTACT_SYNC_DAILY,
       async () => {
-        // P1-04：每日 03:30 错峰触发增量同步（平台只读枚举活跃连接，按租户分散在 0~3600s 内防惊群）
-        const activeConns = await withPlatformAdminTransaction(deps.db, (tx) =>
-          wecomConnectionRepository.listActiveConnectionsPlatform(tx, 500),
-        );
+        // P1-04 & D-08：按游标全量分页枚举活跃企微连接，消除 500 户截断饥饿并记录失败日志
+        let totalConnections = 0;
         let triggered = 0;
         let skipped = 0;
-        await runWithConcurrency(activeConns, 5, async (conn) => {
-          const ctx: TenantContext = {
-            tenantId: conn.tenantId,
-            userId: SYSTEM_WECOM_WORKER_USER,
-            role: 'tenant_owner',
-            traceId: IdFactory.trace(),
-          };
-          const delayMs = stableHashBucket(conn.tenantId, 3600) * 1000;
-          try {
-            await contactSyncService.triggerSync(ctx, { triggerSource: 'DAILY_CRON', delayMs });
-            triggered += 1;
-          } catch {
-            skipped += 1;
-          }
-        });
-        return { ok: true, totalConnections: activeConns.length, triggered, skipped };
+        let afterId: import('@lingshu/shared').WecomConnectionId | undefined;
+        for (let page = 0; page < 40; page++) {
+          const activeConns = await withPlatformAdminTransaction(deps.db, (tx) =>
+            wecomConnectionRepository.listActiveConnectionsPlatform(tx, 500, afterId),
+          );
+          if (activeConns.length === 0) break;
+          afterId = activeConns[activeConns.length - 1]!.id;
+          totalConnections += activeConns.length;
+
+          await runWithConcurrency(activeConns, 5, async (conn) => {
+            const ctx: TenantContext = {
+              tenantId: conn.tenantId,
+              userId: SYSTEM_WECOM_WORKER_USER,
+              role: 'tenant_owner',
+              traceId: IdFactory.trace(),
+            };
+            const delayMs = stableHashBucket(conn.tenantId, 3600) * 1000;
+            try {
+              await contactSyncService.triggerSync(ctx, { triggerSource: 'DAILY_CRON', delayMs });
+              triggered += 1;
+            } catch (err) {
+              skipped += 1;
+              deps.logger.warn({ err, tenantId: conn.tenantId, connectionId: conn.id }, '每日企微联系人增量同步触发失败');
+            }
+          });
+          if (activeConns.length < 500) break;
+        }
+        return { ok: true, totalConnections, triggered, skipped };
       },
     ],
     [
@@ -881,44 +908,58 @@ export function createWecomWorkerHandlers(deps: CreateWecomWorkerHandlersDeps) {
       MAINTENANCE_JOB_NAMES.WECOM_MEMBER_STATUS_RECONCILE,
       async () => {
         const now = new Date();
-        const activeConns = await withPlatformAdminTransaction(deps.db, (tx) =>
-          wecomConnectionRepository.listActiveConnectionsPlatform(tx, 500),
-        );
+        let totalConnections = 0;
         let syncedTenants = 0;
         let deactivatedMembers = 0;
-        await runWithConcurrency(activeConns, 5, async (conn) => {
-          try {
-            const connCtx = await withTenantTransaction(deps.db, conn.tenantId, (tx) =>
-              connectionService.getActiveConnectionWithCreds(tx, conn.tenantId),
-            );
-            if (!connCtx) return;
-            const liveMembers = await gateway.listMembers(conn.tenantId, connCtx.connection.id, connCtx.creds);
-            const liveIds = liveMembers.map((m) => m.wecomUserId);
-            const liveIdSet = new Set(liveIds);
-            const dbMembers = await withTenantTransaction(deps.db, conn.tenantId, (tx) =>
-              wecomConnectionRepository.listMembers(tx, conn.tenantId, conn.id),
-            );
-            const toEvict = dbMembers.filter((m) => m.isActive && !liveIdSet.has(m.wecomUserId));
-            if (toEvict.length > 0) {
-              await withTenantTransaction(deps.db, conn.tenantId, (tx) =>
-                wecomConnectionRepository.deactivateMembersNotInList(tx, conn.tenantId, conn.id, liveIds),
+        let failedCount = 0;
+        let afterId: import('@lingshu/shared').WecomConnectionId | undefined;
+        for (let page = 0; page < 40; page++) {
+          const activeConns = await withPlatformAdminTransaction(deps.db, (tx) =>
+            wecomConnectionRepository.listActiveConnectionsPlatform(tx, 500, afterId),
+          );
+          if (activeConns.length === 0) break;
+          afterId = activeConns[activeConns.length - 1]!.id;
+          totalConnections += activeConns.length;
+
+          await runWithConcurrency(activeConns, 5, async (conn) => {
+            try {
+              const connCtx = await withTenantTransaction(deps.db, conn.tenantId, (tx) =>
+                connectionService.getActiveConnectionWithCreds(tx, conn.tenantId),
               );
-              for (const m of toEvict) {
-                await evictSidebarSessionsForMember(deps.redis, conn.tenantId, m.id);
-                deactivatedMembers += 1;
+              if (!connCtx) return;
+              const liveMembers = await gateway.listMembers(conn.tenantId, connCtx.connection.id, connCtx.creds);
+              const liveIds = liveMembers.map((m) => m.wecomUserId);
+              const liveIdSet = new Set(liveIds);
+              const dbMembers = await withTenantTransaction(deps.db, conn.tenantId, (tx) =>
+                wecomConnectionRepository.listMembers(tx, conn.tenantId, conn.id),
+              );
+              const toEvict = dbMembers.filter((m) => m.isActive && !liveIdSet.has(m.wecomUserId));
+              if (toEvict.length > 0) {
+                await withTenantTransaction(deps.db, conn.tenantId, (tx) =>
+                  wecomConnectionRepository.deactivateMembersNotInList(tx, conn.tenantId, conn.id, liveIds),
+                );
+                for (const m of toEvict) {
+                  await evictSidebarSessionsForMember(deps.redis, conn.tenantId, m.id);
+                  deactivatedMembers += 1;
+                }
               }
+              syncedTenants += 1;
+            } catch (err) {
+              failedCount += 1;
+              deps.logger.warn(
+                { err, tenantId: conn.tenantId, connectionId: conn.id },
+                '企微离职员工状态对账失败，已隔离跳过',
+              );
             }
-            syncedTenants += 1;
-          } catch {
-            // 单租户失败不影响其余租户对账
-          }
-        });
+          });
+          if (activeConns.length < 500) break;
+        }
         // R4-P1-5：180 天滚动保留清理 wecom_sidebar_events
         const cutoff = new Date(now.getTime() - 180 * 24 * 3600 * 1000);
         const purgedEvents = await withPlatformAdminTransaction(deps.db, (tx) =>
           wecomSidebarRepository.purgeOldSidebarEventsPlatform(tx, cutoff, 5000),
         );
-        return { ok: true, syncedTenants, deactivatedMembers, purgedEvents };
+        return { ok: true, totalConnections, syncedTenants, deactivatedMembers, failedCount, purgedEvents };
       },
     ],
   ]);

@@ -243,21 +243,21 @@ export function createPgTeamMemberStore(
 
     countNonOwnerByStore: (tenantId, storeId, tx) =>
       tx
-        ? userRepository.countNonOwnerByStore(tx as TenantTx, tenantId, storeId)
+        ? userRepository.countNonOwnerByStore(tx, tenantId, storeId)
         : withTenantTransaction(db, tenantId, (curTx) =>
             userRepository.countNonOwnerByStore(curTx, tenantId, storeId),
           ),
 
     listNonOwnerIdsByStore: (tenantId, storeId, tx) =>
       tx
-        ? userRepository.listNonOwnerIdsByStore(tx as TenantTx, tenantId, storeId)
+        ? userRepository.listNonOwnerIdsByStore(tx, tenantId, storeId)
         : withTenantTransaction(db, tenantId, (curTx) =>
             userRepository.listNonOwnerIdsByStore(curTx, tenantId, storeId),
           ),
 
     reassignOwnerStoreIfMatched: (tenantId, deletedStoreId, nextStoreId, tx) =>
       tx
-        ? userRepository.reassignOwnerStoreIfMatched(tx as TenantTx, tenantId, deletedStoreId, nextStoreId)
+        ? userRepository.reassignOwnerStoreIfMatched(tx, tenantId, deletedStoreId, nextStoreId)
         : withTenantTransaction(db, tenantId, (curTx) =>
             userRepository.reassignOwnerStoreIfMatched(curTx, tenantId, deletedStoreId, nextStoreId),
           ),
@@ -276,7 +276,7 @@ export function createPgTeamMemberStore(
         }
         return map;
       };
-      return tx ? exec(tx as TenantTx) : withTenantTransaction(db, tenantId, exec);
+      return tx ? exec(tx) : withTenantTransaction(db, tenantId, exec);
     },
   };
 }

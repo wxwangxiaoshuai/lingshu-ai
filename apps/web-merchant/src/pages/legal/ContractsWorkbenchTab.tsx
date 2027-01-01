@@ -114,31 +114,47 @@ export function ContractsWorkbenchTab() {
     void loadAll();
   }, [loadAll]);
 
-  // URL 深链打开指定合同审查
+  // URL 深链打开指定合同审查（加取消守卫防并发跳转过期响应覆盖）
   const urlReviewId = searchParams.get('reviewId');
   useEffect(() => {
     if (!urlReviewId) return;
-    void merchantLegalApi.getContractDetail(urlReviewId).then(setActiveReview).catch(() => undefined);
+    let cancelled = false;
+    void merchantLegalApi
+      .getContractDetail(urlReviewId)
+      .then((detail) => {
+        if (!cancelled) setActiveReview(detail);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
   }, [urlReviewId]);
 
-  // 2s 条件短轮询：仅当任务处于 QUEUED / RUNNING 时轮询，达终态立即停止
+  // 2s 条件短轮询：仅依赖 id/status，加取消与 ID 匹配守卫防切单后旧响应覆盖
+  const activeReviewId = activeReview?.id ?? null;
+  const activeReviewStatus = activeReview?.status ?? null;
   useEffect(() => {
-    if (!activeReview || (activeReview.status !== 'QUEUED' && activeReview.status !== 'RUNNING')) {
+    if (!activeReviewId || (activeReviewStatus !== 'QUEUED' && activeReviewStatus !== 'RUNNING')) {
       return;
     }
+    let cancelled = false;
     const timer = setInterval(() => {
       void merchantLegalApi
-        .getContractDetail(activeReview.id)
+        .getContractDetail(activeReviewId)
         .then((next) => {
-          setActiveReview(next);
+          if (cancelled) return;
+          setActiveReview((prev) => (prev?.id === activeReviewId ? next : prev));
           if (next.status !== 'QUEUED' && next.status !== 'RUNNING') {
             void loadAll();
           }
         })
         .catch(() => undefined);
     }, 2000);
-    return () => clearInterval(timer);
-  }, [activeReview, loadAll]);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [activeReviewId, activeReviewStatus, loadAll]);
 
   async function handleQuickScan() {
     if (!scanText.trim()) {

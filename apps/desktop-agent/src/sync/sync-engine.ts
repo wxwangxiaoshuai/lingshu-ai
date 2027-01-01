@@ -423,7 +423,15 @@ export class DesktopSyncEngine {
                 }
               }
             };
-            await Promise.all(Array.from({ length: Math.min(UPLOAD_CONCURRENCY, uploadTasks.length) }, () => worker()));
+            try {
+              await Promise.all(Array.from({ length: Math.min(UPLOAD_CONCURRENCY, uploadTasks.length) }, () => worker()));
+            } finally {
+              // 取消或异常提前退出时，清理 cursor 中尚未上传的临时压缩文件，防止磁盘泄漏（D-09）
+              if (cursor.length > 0) {
+                const leftover = cursor.splice(0, cursor.length);
+                await Promise.all(leftover.map((t) => cleanupPreparedTempFile(t.item._prepared)));
+              }
+            }
           }
         };
 
@@ -500,6 +508,13 @@ export class DesktopSyncEngine {
           while (deferredQueue.length > 0 && !this.cancelled) {
             const retryBatch = deferredQueue.splice(0, PRECHECK_CHUNK_SIZE);
             await flushPreparedChunk(retryBatch);
+          }
+        } catch (err) {
+          // 捕获取消 AbortError 或网络异常，避免跳过 Step 5 结批与 onRemoteResult（D-09）
+          if (!this.cancelled && !signal.aborted) {
+            stats.failed += 1;
+            const msg = err instanceof Error ? err.message : '同步过程发生网络异常';
+            if (skipReasons.length < 20) skipReasons.push({ fileName: '同步批次', reasonZh: msg });
           }
         } finally {
           // 若中途取消导致队列中仍有未上传的临时产物，全部清理

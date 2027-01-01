@@ -48,21 +48,9 @@ export function createProactiveRoutineSweepHandler(deps: ProactiveSweepHandlerDe
           ? { startMinute: policy.reachStartMinute, endMinute: policy.reachEndMinute }
           : DEFAULT_REACH_WINDOW;
         const nextAt = computeNextScheduledRunAt(row.scheduleConfigJson, now, reachWindow);
-        const advanced = await withPlatformAdminTransaction(deps.db, (tx) =>
-          proactiveRoutineRepository.advanceNextRunAtOptimisticPlatform(
-            tx,
-            row.id,
-            oldNextRunAt,
-            nextAt,
-          ),
-        );
-        if (!advanced) {
-          skippedRace += 1;
-          continue;
-        }
-
         const windowKey = buildScheduledWindowKey(oldNextRunAt);
         const jobId = buildBullmqRoutineJobId(row.id, windowKey);
+        // 先以确定性 jobId 幂等入队，确认入队成功后再乐观推进 next_run_at，防止 Redis 瞬断静默丢任务（D-07）
         await deps.queuePort.enqueue(
           JOB_QUEUES.ASYNC_WORKLOAD,
           ASYNC_WORKLOAD_JOB_NAMES.PROACTIVE_ROUTINE_EXECUTE,
@@ -81,6 +69,19 @@ export function createProactiveRoutineSweepHandler(deps: ProactiveSweepHandlerDe
           },
           { attempts: 2, backoffDelayMs: 5_000 },
         );
+
+        const advanced = await withPlatformAdminTransaction(deps.db, (tx) =>
+          proactiveRoutineRepository.advanceNextRunAtOptimisticPlatform(
+            tx,
+            row.id,
+            oldNextRunAt,
+            nextAt,
+          ),
+        );
+        if (!advanced) {
+          skippedRace += 1;
+          continue;
+        }
         enqueued += 1;
       } catch (err) {
         deps.logger.error(

@@ -1,5 +1,6 @@
+import * as PopoverPrimitive from '@radix-ui/react-popover';
 import { Check, Search, X, Zap } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { cn } from '../utils/cn.js';
 import type { WorkbenchSkillMenuOption } from './workbench-liquid-menus.js';
 
@@ -19,52 +20,62 @@ export function WorkbenchSkillsPill({
 }: WorkbenchSkillsPillProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
-  const wrapRef = useRef<HTMLDivElement | null>(null);
+  const [activeIndex, setActiveIndex] = useState(0);
   const active = selectedCodes.length > 0;
 
-  useEffect(() => {
-    if (!open) {
+  const handleOpenChange = (next: boolean) => {
+    setOpen(next);
+    if (!next) {
       setQuery('');
-      return;
+      setActiveIndex(0);
     }
-    const onPointerDown = (e: MouseEvent) => {
-      if (!wrapRef.current?.contains(e.target as Node)) setOpen(false);
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
-    };
-    document.addEventListener('mousedown', onPointerDown);
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', onPointerDown);
-      document.removeEventListener('keydown', onKeyDown);
-    };
-  }, [open]);
+  };
 
   const q = query.trim().toLowerCase();
   const filtered = skills.filter(
     (s) => !q || s.title.toLowerCase().includes(q) || (s.description ?? '').toLowerCase().includes(q),
   );
 
+  const handlePanelKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (filtered.length === 0) return;
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setActiveIndex((prev) => (prev + 1) % filtered.length);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setActiveIndex((prev) => (prev - 1 + filtered.length) % filtered.length);
+    } else if (e.key === 'Enter') {
+      const target = filtered[activeIndex];
+      if (target) {
+        e.preventDefault();
+        onSelectSkill(target.skillCode);
+        setOpen(false);
+      }
+    }
+  };
+
   return (
-    <div ref={wrapRef} className="relative">
-      <button
-        type="button"
-        aria-label="技能"
-        aria-expanded={open}
-        aria-haspopup="dialog"
-        data-active={active ? 'true' : undefined}
-        onClick={() => setOpen((v) => !v)}
-        className="workbench-bar-pill focus-visible:outline-2 focus-visible:outline-focus"
-      >
-        <Zap className="h-3.5 w-3.5" aria-hidden="true" />
-        <span>技能</span>
-      </button>
-      {open ? (
-        <div
-          role="dialog"
+    <PopoverPrimitive.Root open={open} onOpenChange={handleOpenChange}>
+      <PopoverPrimitive.Trigger asChild>
+        <button
+          type="button"
+          aria-label="技能"
+          data-active={active ? 'true' : undefined}
+          className="workbench-bar-pill focus-visible:outline-2 focus-visible:outline-focus"
+        >
+          <Zap className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>技能</span>
+        </button>
+      </PopoverPrimitive.Trigger>
+      <PopoverPrimitive.Portal>
+        <PopoverPrimitive.Content
+          side="top"
+          align="start"
+          sideOffset={8}
+          collisionPadding={12}
           aria-label="选择技能"
-          className="workbench-float-panel absolute workbench-popover-up left-0 z-40 w-[330px] p-1.5"
+          onKeyDown={handlePanelKeyDown}
+          className="workbench-float-panel z-50 w-[330px] p-1.5"
         >
           <div className="flex items-center justify-between px-2 py-1.5 text-body font-semibold text-content">
             选择技能
@@ -92,19 +103,21 @@ export function WorkbenchSkillsPill({
           </label>
           <div className="max-h-64 space-y-0.5 overflow-y-auto">
             {filtered.length > 0 ? (
-              filtered.map((skill) => {
+              filtered.map((skill, idx) => {
                 const selected = selectedCodes.includes(skill.skillCode);
+                const focused = idx === activeIndex;
                 return (
                   <button
                     key={skill.skillCode}
                     type="button"
+                    onMouseEnter={() => setActiveIndex(idx)}
                     onClick={() => {
                       onSelectSkill(skill.skillCode);
                       setOpen(false);
                     }}
                     className={cn(
                       'flex w-full items-center gap-2.5 rounded-lg px-2 py-2 text-left transition-colors hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-focus',
-                      selected && 'bg-surface-selected',
+                      (selected || focused) && 'bg-surface-selected',
                     )}
                   >
                     <span className="min-w-0 flex-1">
@@ -124,8 +137,8 @@ export function WorkbenchSkillsPill({
             )}
           </div>
           <p className="px-2 py-1.5 text-label text-content-subtle">↑ ↓ 选择　↵ 使用　Esc 关闭</p>
-        </div>
-      ) : null}
-    </div>
+        </PopoverPrimitive.Content>
+      </PopoverPrimitive.Portal>
+    </PopoverPrimitive.Root>
   );
 }

@@ -82,7 +82,14 @@ export function createProdAliyunFourFactorAdapter(config: ProdAliyunFourFactorCo
           data?: { result?: string | number; desc?: string };
           message?: string;
         };
-        const matched = String(payload.data?.result ?? '') === '1' || String(payload.code ?? '') === '0';
+        // 阿里云企业四要素响应：顶层 code 仅表示接口调用成功，必须严格校验 data.result === '1' 才允许通过（禁 || 短路）
+        const codeStr = payload.code !== undefined && payload.code !== null ? String(payload.code) : '';
+        const resultStr =
+          payload.data?.result !== undefined && payload.data?.result !== null
+            ? String(payload.data.result)
+            : '';
+        const apiSuccess = codeStr === '' || codeStr === '0' || codeStr === '200';
+        const matched = apiSuccess && resultStr === '1';
         if (matched) {
           return { passed: true, rawMeta: { providerCode: ALIYUN_KYB_PROVIDER_CODE, code: payload.code } };
         }

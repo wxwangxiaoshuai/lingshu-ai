@@ -1,29 +1,26 @@
 import { computeSignedNetAvailable } from '@lingshu/billing';
 import { subscriptionRepository, subscriptionSegmentRepository, type TenantTx } from '@lingshu/db';
 import { AppError, type TenantId } from '@lingshu/shared';
-import type { CreditBucketEntity, CreditTxHandle } from './domain/credit.types.js';
+import type { CreditBucketEntity } from './domain/credit.types.js';
 
-function asTenantTx(tx: CreditTxHandle): TenantTx | null {
-  if (tx && typeof tx === 'object' && '__inMemoryCreditTx' in tx) return null;
-  return tx as TenantTx;
+function isPgDrizzleTx(tx: TenantTx): boolean {
+  return Boolean(tx && typeof tx === 'object' && !('__inMemoryCreditTx' in tx));
 }
 
 /** 积分写入前先锁订阅行，与退款暂停使用同一把锁，避免受理和扣费交错 */
-export async function lockSubscriptionBeforeCredits(tx: CreditTxHandle, tenantId: TenantId): Promise<void> {
-  const pgTx = asTenantTx(tx);
-  if (!pgTx) return;
-  await subscriptionRepository.lockByTenantIfPresent(pgTx, tenantId);
+export async function lockSubscriptionBeforeCredits(tx: TenantTx, tenantId: TenantId): Promise<void> {
+  if (!isPgDrizzleTx(tx)) return;
+  await subscriptionRepository.lockByTenantIfPresent(tx, tenantId);
 }
 
 /** 受理暂停中的订单来源不参与新的冻结和扣减，其它订单的积分仍可使用 */
 export async function bucketsSpendableDuringRefundPause(
-  tx: CreditTxHandle,
+  tx: TenantTx,
   tenantId: TenantId,
   buckets: readonly CreditBucketEntity[],
 ): Promise<CreditBucketEntity[]> {
-  const pgTx = asTenantTx(tx);
-  if (!pgTx) return [...buckets];
-  const paused = await subscriptionSegmentRepository.listPausedOrderIds(pgTx, tenantId);
+  if (!isPgDrizzleTx(tx)) return [...buckets];
+  const paused = await subscriptionSegmentRepository.listPausedOrderIds(tx, tenantId);
   if (!paused.length) return [...buckets];
   const blocked = new Set(paused);
   return buckets.filter((bucket) => !blocked.has(bucket.sourceRefId));

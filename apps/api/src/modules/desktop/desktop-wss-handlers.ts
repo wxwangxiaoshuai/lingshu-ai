@@ -764,7 +764,14 @@ export async function dispatchNextQueuedForDevice(
   deviceId: DesktopDeviceId,
 ): Promise<number> {
   const now = new Date();
-  const { promoted, wakes, cancelledGeoItems, cancelledViralItems } = await withTenantTransaction(deps.db, tenantId, async (tx) => {
+  const {
+    promoted,
+    wakes,
+    cancelledGeoItems,
+    cancelledViralItems,
+    cancelledCommentScanItems,
+    cancelledPoiReviewsItems,
+  } = await withTenantTransaction(deps.db, tenantId, async (tx) => {
     const device = await desktopRepository.findDeviceById(tx, tenantId, deviceId);
     if (!device || device.status !== 'ACTIVE' || device.paused) {
       return {
@@ -772,6 +779,8 @@ export async function dispatchNextQueuedForDevice(
         wakes: [] as AgentTurnId[],
         cancelledGeoItems: [] as GeoDesktopSettledEnqueuePayload[],
         cancelledViralItems: [] as ViralDesktopSettledEnqueuePayload[],
+        cancelledCommentScanItems: [] as CommentScanSettledEnqueuePayload[],
+        cancelledPoiReviewsItems: [] as MapPoiReviewsSettledEnqueuePayload[],
       };
     }
     const [queued, slots] = await Promise.all([
@@ -784,6 +793,8 @@ export async function dispatchNextQueuedForDevice(
         wakes: [] as AgentTurnId[],
         cancelledGeoItems: [] as GeoDesktopSettledEnqueuePayload[],
         cancelledViralItems: [] as ViralDesktopSettledEnqueuePayload[],
+        cancelledCommentScanItems: [] as CommentScanSettledEnqueuePayload[],
+        cancelledPoiReviewsItems: [] as MapPoiReviewsSettledEnqueuePayload[],
       };
     }
 
@@ -794,6 +805,8 @@ export async function dispatchNextQueuedForDevice(
     const wakeList: AgentTurnId[] = [];
     const cancelledGeo: GeoDesktopSettledEnqueuePayload[] = [];
     const cancelledViral: ViralDesktopSettledEnqueuePayload[] = [];
+    const cancelledCommentScan: CommentScanSettledEnqueuePayload[] = [];
+    const cancelledPoiReviews: MapPoiReviewsSettledEnqueuePayload[] = [];
 
     for (const item of queued) {
       // 复核目标门店仍 ACTIVE；冻结/删除则置 CANCELLED 并立即唤醒 962 Turn
@@ -813,7 +826,7 @@ export async function dispatchNextQueuedForDevice(
             now,
             'STORE_FROZEN',
           );
-          if (cancelled?.ledgerEntryId) {
+          if (cancelled?.ledgerEntryId && item.actionCode !== 'comments.scan' && item.actionCode !== 'poi.reviews.scan') {
             const sig = await agentSignalRepository.signalTurn(tx, tenantId, {
               signalKey: SignalKeys.exec(cancelled.ledgerEntryId as AgentLedgerEntryId),
               idempotencyKey: `store_frozen:${cancelled.id}`,
@@ -822,6 +835,24 @@ export async function dispatchNextQueuedForDevice(
               now,
             });
             if (sig.shouldPublishWake && sig.turnId) wakeList.push(sig.turnId);
+          }
+          if (cancelled && item.actionCode === 'comments.scan') {
+            cancelledCommentScan.push({
+              tenantId,
+              desktopExecutionId: item.id,
+              succeeded: false,
+              failureReasonZh: '目标门店已停用，离线评论巡检任务自动取消',
+            });
+          }
+          if (cancelled && item.actionCode === 'poi.reviews.scan' && typeof item.argsJson?.['snapshotId'] === 'string') {
+            cancelledPoiReviews.push({
+              tenantId,
+              executionId: item.id,
+              snapshotId: item.argsJson['snapshotId'] as string,
+              status: 'CANCELLED',
+              platform: item.argsJson['platform'] === 'douyin' ? 'douyin' : 'dianping',
+              errorMessage: '目标门店已停用，离线 POI 评价采集任务自动取消',
+            });
           }
           if (cancelled && isGeoDesktopActionCode(item.actionCode)) {
             cancelledGeo.push({
@@ -864,7 +895,14 @@ export async function dispatchNextQueuedForDevice(
         promotedList.push(item);
       }
     }
-    return { promoted: promotedList, wakes: wakeList, cancelledGeoItems: cancelledGeo, cancelledViralItems: cancelledViral };
+    return {
+      promoted: promotedList,
+      wakes: wakeList,
+      cancelledGeoItems: cancelledGeo,
+      cancelledViralItems: cancelledViral,
+      cancelledCommentScanItems: cancelledCommentScan,
+      cancelledPoiReviewsItems: cancelledPoiReviews,
+    };
   });
 
   if (cancelledGeoItems.length > 0 && deps.enqueueGeoDesktopSettled) {
@@ -872,6 +910,12 @@ export async function dispatchNextQueuedForDevice(
   }
   if (cancelledViralItems.length > 0 && deps.enqueueViralDesktopSettled) {
     await Promise.allSettled(cancelledViralItems.map((p) => deps.enqueueViralDesktopSettled!(p)));
+  }
+  if (cancelledCommentScanItems.length > 0 && deps.enqueueCommentScanSettled) {
+    await Promise.allSettled(cancelledCommentScanItems.map((p) => deps.enqueueCommentScanSettled!(p)));
+  }
+  if (cancelledPoiReviewsItems.length > 0 && deps.enqueueMapPoiReviewsSettled) {
+    await Promise.allSettled(cancelledPoiReviewsItems.map((p) => deps.enqueueMapPoiReviewsSettled!(p)));
   }
 
   if (wakes.length > 0) {

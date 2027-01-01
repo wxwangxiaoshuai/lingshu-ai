@@ -18,7 +18,7 @@ export interface PlanRefundHooksDeps {
  */
 export function createPlanRefundHooks(deps: PlanRefundHooksDeps) {
   const beforeRefundCreate = async (ctx: Parameters<NonNullable<OrderFulfillmentHandler['beforeRefundCreate']>>[0]) => {
-    const tx = ctx.tx as TenantTx;
+    const tx = ctx.tx;
     const plan = ctx.refundPlanId
       ? await segRepo.findRefundPlanById(tx, ctx.order.tenantId, ctx.refundPlanId)
       : null;
@@ -30,7 +30,7 @@ export function createPlanRefundHooks(deps: PlanRefundHooksDeps) {
 
   const onOrderRefunded: NonNullable<OrderFulfillmentHandler['onOrderRefunded']> = async ({ tx, order, refund, traceId }) => {
     if (!refund.refundPlanId) throw AppError.conflict('非预约退款须由订阅退款服务处理');
-    const pgTx = tx as TenantTx;
+    const pgTx = tx;
     const now = refund.refundedAt ?? new Date();
     // 退款单已在钩子外写成成功。这里只等齐应退支付；父支付对不上服务段也不得抛错。
     const settled = await deps.refundPlanService.settlePlanRefundInTx(pgTx, order.tenantId, {
@@ -43,7 +43,7 @@ export function createPlanRefundHooks(deps: PlanRefundHooksDeps) {
 
   const onOrderRefundFailed: NonNullable<OrderFulfillmentHandler['onOrderRefundFailed']> = async ({ tx, order, refund }) => {
     if (!refund.refundPlanId) return;
-    return deps.refundPlanService.failPlanRefundInTx(tx as TenantTx, order.tenantId, refund.refundPlanId);
+    return deps.refundPlanService.failPlanRefundInTx(tx, order.tenantId, refund.refundPlanId);
   };
 
   return { beforeRefundCreate, onOrderRefunded, onOrderRefundFailed };

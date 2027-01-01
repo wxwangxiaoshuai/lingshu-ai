@@ -244,7 +244,7 @@ export const orderRepository = {
   },
 
   async listOrders(
-    tx: TenantTx,
+    tx: AnyDbTx,
     filter: ListOrdersFilter,
   ): Promise<{ items: OrderListRow[]; total: number }> {
     const conditions: SQL[] = [];

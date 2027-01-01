@@ -1,3 +1,4 @@
+import * as PopoverPrimitive from '@radix-ui/react-popover';
 import type { WebSearchMode } from '@lingshu/shared';
 import {
   Brain,
@@ -15,7 +16,7 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { Switch } from '../switch.js';
 import { Tooltip } from '../overlays.js';
 import { cn } from '../utils/cn.js';
@@ -59,23 +60,6 @@ export function WorkbenchWebSearchPopover({
   onSelectMode,
 }: WorkbenchWebSearchPopoverProps) {
   const [open, setOpen] = useState(false);
-  const wrapRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const onPointerDown = (e: MouseEvent) => {
-      if (!wrapRef.current?.contains(e.target as Node)) setOpen(false);
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
-    };
-    document.addEventListener('mousedown', onPointerDown);
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', onPointerDown);
-      document.removeEventListener('keydown', onKeyDown);
-    };
-  }, [open]);
 
   if (!enabled) {
     return (
@@ -94,28 +78,46 @@ export function WorkbenchWebSearchPopover({
   // 仅「自动判断」与「开启联网」为蓝色选中态；「关闭联网」保持非选中常态
   const isHighlighted = mode === 'AUTO' || mode === 'ON';
 
-  return (
-    <div ref={wrapRef} className="relative">
-      <button
-        type="button"
-        aria-label="联网搜索设置"
-        aria-expanded={open}
-        aria-haspopup="dialog"
-        aria-pressed={isHighlighted}
-        data-active={isHighlighted ? 'true' : undefined}
-        onClick={() => setOpen((v) => !v)}
-        className="workbench-bar-pill focus-visible:outline-2 focus-visible:outline-focus"
-      >
-        {home ? <Globe size={17} aria-hidden="true" /> : <WebModeIcon kind={current.iconKind} className="h-3.5 w-3.5 shrink-0" />}
-        <span>{home && mode === 'OFF' ? '联网已关' : current.pillLabel}</span>
-        {home && <ChevronDown size={13} aria-hidden="true" />}
-      </button>
+  const handleRadioKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, idx: number) => {
+    let nextIdx = -1;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowRight') nextIdx = (idx + 1) % WEB_SEARCH_MODES.length;
+    else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') nextIdx = (idx - 1 + WEB_SEARCH_MODES.length) % WEB_SEARCH_MODES.length;
+    else if (e.key === 'Home') nextIdx = 0;
+    else if (e.key === 'End') nextIdx = WEB_SEARCH_MODES.length - 1;
+    if (nextIdx >= 0) {
+      e.preventDefault();
+      const target = WEB_SEARCH_MODES[nextIdx]!;
+      onSelectMode(target.key);
+      const group = e.currentTarget.closest('[role="radiogroup"]');
+      const buttons = group?.querySelectorAll<HTMLButtonElement>('[role="radio"]');
+      buttons?.[nextIdx]?.focus();
+    }
+  };
 
-      {open ? (
-        <div
-          role="dialog"
+  return (
+    <PopoverPrimitive.Root open={open} onOpenChange={setOpen}>
+      <PopoverPrimitive.Trigger asChild>
+        <button
+          type="button"
           aria-label="联网搜索设置"
-          className="workbench-float-panel absolute workbench-popover-up left-0 z-40 w-[296px] p-3 pb-3.5"
+          aria-pressed={isHighlighted}
+          data-active={isHighlighted ? 'true' : undefined}
+          className="workbench-bar-pill focus-visible:outline-2 focus-visible:outline-focus"
+        >
+          {home ? <Globe size={17} aria-hidden="true" /> : <WebModeIcon kind={current.iconKind} className="h-3.5 w-3.5 shrink-0" />}
+          <span>{home && mode === 'OFF' ? '联网已关' : current.pillLabel}</span>
+          {home && <ChevronDown size={13} aria-hidden="true" />}
+        </button>
+      </PopoverPrimitive.Trigger>
+
+      <PopoverPrimitive.Portal>
+        <PopoverPrimitive.Content
+          side="top"
+          align="start"
+          sideOffset={8}
+          collisionPadding={12}
+          aria-label="联网搜索设置"
+          className="workbench-float-panel z-50 w-[296px] p-3 pb-3.5"
         >
           <div className="flex items-center justify-between px-1 pb-2.5 pt-0.5">
             <span className="text-body font-semibold text-content">联网搜索</span>
@@ -129,7 +131,7 @@ export function WorkbenchWebSearchPopover({
             </button>
           </div>
           <div role="radiogroup" aria-label="联网搜索模式" className="space-y-1">
-            {WEB_SEARCH_MODES.map((opt) => {
+            {WEB_SEARCH_MODES.map((opt, idx) => {
               const checked = mode === opt.key;
               return (
                 <button
@@ -137,6 +139,8 @@ export function WorkbenchWebSearchPopover({
                   type="button"
                   role="radio"
                   aria-checked={checked}
+                  tabIndex={checked ? 0 : -1}
+                  onKeyDown={(e) => handleRadioKeyDown(e, idx)}
                   onClick={() => {
                     onSelectMode(opt.key);
                     setOpen(false);
@@ -181,9 +185,9 @@ export function WorkbenchWebSearchPopover({
               );
             })}
           </div>
-        </div>
-      ) : null}
-    </div>
+        </PopoverPrimitive.Content>
+      </PopoverPrimitive.Portal>
+    </PopoverPrimitive.Root>
   );
 }
 
@@ -399,7 +403,6 @@ export function WorkbenchConnectorPopover({
   ...panelProps
 }: WorkbenchConnectorPopoverProps) {
   const [internalOpen, setInternalOpen] = useState(false);
-  const wrapRef = useRef<HTMLDivElement | null>(null);
   const open = controlledOpen ?? internalOpen;
 
   const setOpen = (next: boolean) => {
@@ -407,39 +410,30 @@ export function WorkbenchConnectorPopover({
     else setInternalOpen(next);
   };
 
-  useEffect(() => {
-    if (!open) return;
-    const onPointerDown = (e: MouseEvent) => {
-      if (!wrapRef.current?.contains(e.target as Node)) setOpen(false);
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
-    };
-    document.addEventListener('mousedown', onPointerDown);
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', onPointerDown);
-      document.removeEventListener('keydown', onKeyDown);
-    };
-  }, [open]);
-
   return (
-    <div ref={wrapRef} className="relative">
-      <button
-        type="button"
-        aria-label="连接器"
-        aria-expanded={open}
-        aria-pressed={panelProps.isCustomMode}
-        data-active={panelProps.isCustomMode || panelProps.blockedAll ? 'true' : undefined}
-        onClick={() => setOpen(!open)}
-        className="workbench-bar-pill focus-visible:outline-2 focus-visible:outline-focus"
-      >
-        <Plug className="h-3.5 w-3.5" aria-hidden="true" />
-        <span>{panelProps.blockedAll ? '本轮已屏蔽' : '连接器'}</span>
-      </button>
+    <PopoverPrimitive.Root open={open} onOpenChange={setOpen}>
+      <PopoverPrimitive.Trigger asChild>
+        <button
+          type="button"
+          aria-label="连接器"
+          aria-pressed={panelProps.isCustomMode}
+          data-active={panelProps.isCustomMode || panelProps.blockedAll ? 'true' : undefined}
+          className="workbench-bar-pill focus-visible:outline-2 focus-visible:outline-focus"
+        >
+          <Plug className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>{panelProps.blockedAll ? '本轮已屏蔽' : '连接器'}</span>
+        </button>
+      </PopoverPrimitive.Trigger>
 
-      {open ? (
-        <div className="workbench-float-panel absolute workbench-popover-up left-0 z-40 w-[316px]">
+      <PopoverPrimitive.Portal>
+        <PopoverPrimitive.Content
+          side="top"
+          align="start"
+          sideOffset={8}
+          collisionPadding={12}
+          aria-label="连接器设置"
+          className="workbench-float-panel z-50 w-[316px]"
+        >
           <WorkbenchConnectorPanel
             {...panelProps}
             onManageAll={
@@ -451,9 +445,9 @@ export function WorkbenchConnectorPopover({
                 : undefined
             }
           />
-        </div>
-      ) : null}
-    </div>
+        </PopoverPrimitive.Content>
+      </PopoverPrimitive.Portal>
+    </PopoverPrimitive.Root>
   );
 }
 
@@ -491,27 +485,10 @@ export function WorkbenchPlusCascadeMenu({
   assetLibraryDisabledReason = null,
 }: WorkbenchPlusCascadeMenuProps) {
   const [open, setOpen] = useState(false);
-  const wrapRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const uploadDisabled = Boolean(uploadDisabledReason) || !accept;
   const assetDisabled = !onOpenAssetLibrary || Boolean(assetLibraryDisabledReason);
   const triggerDisabled = uploadDisabled && assetDisabled;
-
-  useEffect(() => {
-    if (!open) return;
-    const onPointerDown = (e: MouseEvent) => {
-      if (!wrapRef.current?.contains(e.target as Node)) setOpen(false);
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
-    };
-    document.addEventListener('mousedown', onPointerDown);
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', onPointerDown);
-      document.removeEventListener('keydown', onKeyDown);
-    };
-  }, [open]);
 
   const triggerNativeFile = () => {
     const inp = fileInputRef.current;
@@ -522,7 +499,7 @@ export function WorkbenchPlusCascadeMenu({
   };
 
   return (
-    <div ref={wrapRef} className="relative">
+    <div className="relative">
       <input
         ref={fileInputRef}
         type="file"
@@ -541,69 +518,73 @@ export function WorkbenchPlusCascadeMenu({
         }}
       />
 
-      <Tooltip content={triggerDisabled ? (uploadDisabledReason || assetLibraryDisabledReason || '添加附件') : '添加附件'}>
-        <span>
-          <button
-            type="button"
-            aria-label="添加附件"
-            aria-expanded={open}
-            aria-haspopup="dialog"
-            disabled={triggerDisabled}
-            title={triggerDisabled ? (uploadDisabledReason || assetLibraryDisabledReason || '添加附件') : '添加附件'}
-            onClick={() => setOpen((prev) => !prev)}
-            className="workbench-plus-btn focus-visible:outline-2 focus-visible:outline-focus"
-          >
-            <Plus className="h-4 w-4" aria-hidden="true" />
-          </button>
-        </span>
-      </Tooltip>
+      <PopoverPrimitive.Root open={open} onOpenChange={setOpen}>
+        <Tooltip content={triggerDisabled ? (uploadDisabledReason || assetLibraryDisabledReason || '添加附件') : '添加附件'}>
+          <span>
+            <PopoverPrimitive.Trigger asChild>
+              <button
+                type="button"
+                aria-label="添加附件"
+                disabled={triggerDisabled}
+                title={triggerDisabled ? (uploadDisabledReason || assetLibraryDisabledReason || '添加附件') : '添加附件'}
+                className="workbench-plus-btn focus-visible:outline-2 focus-visible:outline-focus"
+              >
+                <Plus className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </PopoverPrimitive.Trigger>
+          </span>
+        </Tooltip>
 
-      {open ? (
-        <div
-          role="dialog"
-          aria-label="添加附件"
-          className="workbench-float-panel workbench-attach-menu absolute workbench-popover-up left-0 z-40"
-        >
-          <button
-            type="button"
-            disabled={uploadDisabled}
-            onClick={triggerNativeFile}
-            className="workbench-attach-entry focus-visible:outline-2 focus-visible:outline-focus"
+        <PopoverPrimitive.Portal>
+          <PopoverPrimitive.Content
+            side="top"
+            align="start"
+            sideOffset={8}
+            collisionPadding={12}
+            aria-label="添加附件"
+            className="workbench-float-panel workbench-attach-menu z-50"
           >
-            <span className="workbench-attach-tile" aria-hidden="true">
-              <FileUp className="h-4 w-4" />
-            </span>
-            <span className="min-w-0 flex-1">
-              <span className="block text-body font-medium leading-snug">上传本地文件</span>
-              <span className="mt-0.5 block text-label leading-snug text-content-muted">
-                {uploadDisabledReason || uploadHint}
-              </span>
-            </span>
-          </button>
-          {onOpenAssetLibrary ? (
             <button
               type="button"
-              disabled={Boolean(assetLibraryDisabledReason)}
-              title={assetLibraryDisabledReason || undefined}
-              onClick={() => {
-                setOpen(false);
-                onOpenAssetLibrary();
-              }}
+              disabled={uploadDisabled}
+              onClick={triggerNativeFile}
               className="workbench-attach-entry focus-visible:outline-2 focus-visible:outline-focus"
             >
               <span className="workbench-attach-tile" aria-hidden="true">
-                <Images className="h-4 w-4" />
+                <FileUp className="h-4 w-4" />
               </span>
               <span className="min-w-0 flex-1">
-                <span className="block text-body font-medium leading-snug">从素材库挑选</span>
+                <span className="block text-body font-medium leading-snug">上传本地文件</span>
                 <span className="mt-0.5 block text-label leading-snug text-content-muted">
-                  {assetLibraryDisabledReason || assetLibraryHint}
+                  {uploadDisabledReason || uploadHint}
                 </span>
               </span>
             </button>
-          ) : null}
-        </div>
-      ) : null}
+            {onOpenAssetLibrary ? (
+              <button
+                type="button"
+                disabled={Boolean(assetLibraryDisabledReason)}
+                title={assetLibraryDisabledReason || undefined}
+                onClick={() => {
+                  setOpen(false);
+                  onOpenAssetLibrary();
+                }}
+                className="workbench-attach-entry focus-visible:outline-2 focus-visible:outline-focus"
+              >
+                <span className="workbench-attach-tile" aria-hidden="true">
+                  <Images className="h-4 w-4" />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-body font-medium leading-snug">从素材库挑选</span>
+                  <span className="mt-0.5 block text-label leading-snug text-content-muted">
+                    {assetLibraryDisabledReason || assetLibraryHint}
+                  </span>
+                </span>
+              </button>
+            ) : null}
+          </PopoverPrimitive.Content>
+        </PopoverPrimitive.Portal>
+      </PopoverPrimitive.Root>
     </div>
   );
 }

@@ -277,7 +277,7 @@ async function bootstrapElectronApp() {
     onDirectoryMissing: (folderId) => {
       const authHeader = getAuthHeader();
       if (!authHeader) return;
-      void fetch(`${API_BASE_URL}/api/v1/public/desktop/asset-folders/${folderId}`, {
+      void fetch(`${API_BASE_URL}/api/v1/public/desktop/asset-folders/${encodeURIComponent(folderId)}`, {
         method: 'PATCH',
         headers: { Authorization: authHeader, 'Content-Type': 'application/json' },
         body: JSON.stringify({ status: 'DIRECTORY_MISSING' }),
@@ -346,6 +346,7 @@ async function bootstrapElectronApp() {
       folders = [];
       folderWatcher?.closeAll();
       syncEngine.cancelCurrent();
+      slotManager.abortAllAndCloseLoginContexts();
       void whitelistStore.clearAll();
       void preprocessStore.clearAll();
       void credStore.clear();

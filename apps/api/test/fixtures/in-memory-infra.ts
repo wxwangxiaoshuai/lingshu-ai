@@ -78,6 +78,15 @@ export function createInMemorySessionStore(nowFn: () => number = () => Date.now(
       return record;
     },
 
+    async exists(scope, sid) {
+      const now = nowFn();
+      const key = RedisKeys.scopedSession(scope, sid);
+      const entry = sessions.get(key);
+      if (!entry || entry.expiresAt <= now) return false;
+      const idxKey = RedisKeys.userSessions(scope, entry.record.userId);
+      return (userIndex.get(idxKey) ?? []).includes(sid);
+    },
+
     async getAndTouch(scope, sid) {
       const now = nowFn();
       const key = RedisKeys.scopedSession(scope, sid);

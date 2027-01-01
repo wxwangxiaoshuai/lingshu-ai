@@ -10,7 +10,7 @@ import type {
   CreditTxHandle,
 } from '@lingshu/core-domains/credit';
 
-const IN_MEM_TX: CreditTxHandle = { __inMemoryCreditTx: true };
+const IN_MEM_TX = { __inMemoryCreditTx: true } as never;
 
 /** 无 PG 单测用内存 CreditStorePort（带事务回滚快照与按租户串行锁模拟） */
 export function createInMemoryCreditStore(state: InMemoryDatabaseState): CreditStorePort {
@@ -51,7 +51,7 @@ export function createInMemoryCreditStore(state: InMemoryDatabaseState): CreditS
       });
     },
 
-    async withAdminTx<T>(fn: (tx: CreditTxHandle) => Promise<T>): Promise<T> {
+    async withAdminTx(fn) {
       return fn(IN_MEM_TX);
     },
 

@@ -14,7 +14,7 @@ import type {
   TenantId,
   UserId,
 } from '@lingshu/shared';
-import type { AnyDbTx } from '@lingshu/db';
+import type { TenantTx } from '@lingshu/db';
 
 /** 核销/懒核销时钟：生产无 scope 结转传微秒原文，其余调用方继续传 Date。 */
 export type CreditExpireClock = Date | PgTimestamptz;
@@ -39,8 +39,8 @@ export interface ExpiredBucketSourceFilter {
   readonly limit: number;
 }
 
-/** 透传外部 PG 事务句柄（与 994 OrderTxHandle 一致，兼容内存态占位） */
-export type CreditTxHandle = AnyDbTx | { readonly __inMemoryCreditTx: true };
+/** 透传外部 PG 租户事务句柄（编译期强约束为 TenantTx） */
+export type CreditTxHandle = TenantTx;
 
 export interface CreditAccountEntity {
   readonly tenantId: TenantId;

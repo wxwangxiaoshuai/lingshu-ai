@@ -695,7 +695,7 @@ export function registerSubscriptionFulfillmentHandlers(
       }
       const anchorTime = order.paidAt ?? order.createdAt;
       return applyFulfillmentInTx(deps, {
-        tx: tx as TenantTx,
+        tx,
         tenantId: order.tenantId,
         sourceRefId: order.id,
         bizType: order.bizType as SubscriptionOrderBizType,

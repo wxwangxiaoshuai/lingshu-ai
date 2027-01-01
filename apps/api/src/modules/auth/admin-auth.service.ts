@@ -1,5 +1,5 @@
 import { AppError, type Logger, type TenantContext, type TenantId, type TraceId, type UserId } from '@lingshu/shared';
-import { verifyPassword } from '../../infra/security/password.js';
+import { credentialVersion, verifyPassword } from '../../infra/security/password.js';
 import type { SessionRecord, SessionStorePort } from '../../infra/session/session.store.js';
 import type { AuthIdentityUser } from '../../infra/session/auth-identity.js';
 import { buildAdminPayload } from './domain/auth.rules.js';
@@ -33,6 +33,7 @@ export function createAdminAuthService(deps: {
         userId: found.user.id,
         tenantId: found.user.tenantId,
         role: 'platform_admin',
+        credentialVersion: credentialVersion(found.user.passwordHash),
       });
 
       await deps.dataStore.appendAuditLogPlatform({

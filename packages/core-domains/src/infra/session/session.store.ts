@@ -46,6 +46,8 @@ export interface SessionStorePort {
     input: Omit<SessionRecord, 'sid' | 'createdAt' | 'lastActiveAt' | 'cookieRefreshedAt'>,
   ): Promise<SessionRecord>;
   getAndTouch(scope: SessionScope, sid: string): Promise<SessionTouchResult | null>;
+  /** 只读检查会话是否仍存活（用于长连接 SSE 周期复验，不刷新 TTL） */
+  exists(scope: SessionScope, sid: string): Promise<boolean>;
   revokeSession(scope: SessionScope, sid: string): Promise<boolean>;
   revokeUserSessions(scope: SessionScope, userId: UserId): Promise<number>;
   revokeUsersSessions(scope: SessionScope, userIds: readonly UserId[]): Promise<number>;
@@ -155,6 +157,12 @@ export function createRedisSessionStore(redis: RedisClient): SessionStorePort {
       );
 
       return record;
+    },
+
+    async exists(scope, sid) {
+      const key = RedisKeys.scopedSession(scope, sid);
+      const present = await redis.exists(key);
+      return present === 1;
     },
 
     async getAndTouch(scope, sid) {

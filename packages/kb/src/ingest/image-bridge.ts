@@ -1,8 +1,12 @@
 import { createHash } from 'node:crypto';
-import { isIP } from 'node:net';
+import { lookup as dnsLookup } from 'node:dns/promises';
+import type { LookupAddress } from 'node:dns';
+import http from 'node:http';
+import https from 'node:https';
+import { isIP, type LookupFunction } from 'node:net';
 import { Readable } from 'node:stream';
 import type { FileId, TenantContext } from '@lingshu/shared';
-import { KB_CONSTANTS, KB_FILE_SCENES } from '@lingshu/shared';
+import { isPrivateOrReservedIpAddress, KB_CONSTANTS, KB_FILE_SCENES } from '@lingshu/shared';
 import type { FileService } from '@lingshu/core-domains/file';
 
 const MIN_IMAGE_BYTES = 5 * 1024;
@@ -70,38 +74,66 @@ export function sha256Hex(buf: Uint8Array): string {
   return createHash('sha256').update(buf).digest('hex');
 }
 
-/** 拦截私网/回环/元数据地址，防止 OCR 返回恶意内嵌图 URL 引发 SSRF */
+/** 拦截私网/回环/元数据地址，防止 OCR 返回恶意内嵌图 URL 引发 SSRF（复用 @lingshu/shared 128-bit 唯一真源） */
 export function isPrivateOrLoopbackHost(rawHostname: string): boolean {
   const host = rawHostname.toLowerCase().replace(/^\[|\]$/g, '');
   if (!host || host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal')) {
     return true;
   }
-  const ipVer = isIP(host);
-  if (ipVer === 4) {
-    const parts = host.split('.').map(Number);
-    const [a = 0, b = 0] = parts;
-    if (a === 0 || a === 10 || a === 127) return true;
-    if (a === 169 && b === 254) return true;
-    if (a === 172 && b >= 16 && b <= 31) return true;
-    if (a === 192 && b === 168) return true;
-    if (a === 100 && b >= 64 && b <= 127) return true;
-    return false;
-  }
-  if (ipVer === 6) {
-    if (host === '::1' || host === '::' || host.startsWith('fc') || host.startsWith('fd') || host.startsWith('fe80:')) {
-      return true;
-    }
-    if (host.startsWith('::ffff:')) {
-      return isPrivateOrLoopbackHost(host.slice('::ffff:'.length));
-    }
+  if (isIP(host) !== 0) {
+    return isPrivateOrReservedIpAddress(host);
   }
   return false;
 }
 
-/** 受控拉取 OCR 返回的 URL 形式内嵌图（仅 http/https、防内网 SSRF、限体积 <= 20MB 与超时） */
+/** 构造 TCP 建连期校验全部 DNS A/AAAA 记录的防 DNS-Rebinding lookup（兼容 Node 24 autoSelectFamily options.all） */
+function createImageSafeLookup(
+  dnsLookupImpl?: (hostname: string) => Promise<readonly LookupAddress[]>,
+): LookupFunction {
+  const resolveDns = dnsLookupImpl ?? ((host: string) => dnsLookup(host, { all: true }));
+  return (hostname, options, callback) => {
+    const returnAll = typeof options === 'object' && options !== null && options.all === true;
+    resolveDns(hostname)
+      .then((records) => {
+        if (records.length === 0) {
+          throw new Error(`OCR 内嵌图域名解析为空: ${hostname}`);
+        }
+        for (const rec of records) {
+          if (isPrivateOrReservedIpAddress(rec.address)) {
+            throw new Error(`拒绝访问私网或回环解析结果: ${hostname} -> ${rec.address}`);
+          }
+        }
+        if (returnAll) {
+          (callback as (err: NodeJS.ErrnoException | null, addresses: LookupAddress[]) => void)(
+            null,
+            records.map((r) => ({ address: r.address, family: r.family })),
+          );
+          return;
+        }
+        const first = records[0]!;
+        callback(null, first.address, first.family);
+      })
+      .catch((err) => {
+        if (returnAll) {
+          (callback as (err: NodeJS.ErrnoException | null, addresses: LookupAddress[]) => void)(
+            err as NodeJS.ErrnoException,
+            [],
+          );
+          return;
+        }
+        callback(err as NodeJS.ErrnoException, '', 4);
+      });
+  };
+}
+
+/** 受控拉取 OCR 返回的 URL 形式内嵌图（仅 http/https、建连期防 DNS-Rebinding SSRF、禁重定向、流式限体积 <= 20MB 与超时） */
 export async function fetchExtractedImageFromUrl(
   urlStr: string,
-  options?: { maxBytes?: number; timeoutMs?: number },
+  options?: {
+    maxBytes?: number;
+    timeoutMs?: number;
+    dnsLookupImpl?: (hostname: string) => Promise<readonly LookupAddress[]>;
+  },
 ): Promise<{ buffer: Buffer; mimeType: string }> {
   const maxBytes = options?.maxBytes ?? KB_CONSTANTS.MAX_IMAGE_BYTES;
   const timeoutMs = options?.timeoutMs ?? 15_000;
@@ -112,24 +144,98 @@ export async function fetchExtractedImageFromUrl(
   if (isPrivateOrLoopbackHost(parsed.hostname)) {
     throw new Error(`拒绝访问内网或回环地址: ${parsed.hostname}`);
   }
-  const res = await fetch(parsed.toString(), {
-    redirect: 'error',
-    signal: AbortSignal.timeout(timeoutMs),
+
+  const safeLookup = createImageSafeLookup(options?.dnsLookupImpl);
+  const isHttps = parsed.protocol === 'https:';
+  const transport = isHttps ? https : http;
+
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    let totalTimer: ReturnType<typeof setTimeout> | null = null;
+    const clearTotalTimer = () => {
+      if (totalTimer !== null) {
+        clearTimeout(totalTimer);
+        totalTimer = null;
+      }
+    };
+    const finishErr = (err: Error) => {
+      if (settled) return;
+      settled = true;
+      clearTotalTimer();
+      reject(err);
+    };
+
+    const req = transport.request(
+      {
+        protocol: parsed.protocol,
+        hostname: parsed.hostname,
+        port: parsed.port || (isHttps ? 443 : 80),
+        path: `${parsed.pathname}${parsed.search}`,
+        method: 'GET',
+        lookup: safeLookup,
+        timeout: timeoutMs,
+      },
+      (res) => {
+        const status = res.statusCode ?? 0;
+        if (status >= 300 && status < 400) {
+          res.resume();
+          finishErr(new Error(`拒绝跟随 OCR 内嵌图重定向（HTTP ${status}）`));
+          return;
+        }
+        if (status < 200 || status >= 300) {
+          res.resume();
+          finishErr(new Error(`拉取 OCR 内嵌图失败（HTTP ${status}）`));
+          return;
+        }
+        const contentLen = Number(res.headers['content-length'] ?? '0');
+        if (Number.isFinite(contentLen) && contentLen > maxBytes) {
+          res.destroy();
+          finishErr(new Error(`OCR 内嵌图体积超出上限（${contentLen} > ${maxBytes}）`));
+          return;
+        }
+
+        // 流式累加字节数，超限立即 destroy 防止 chunked 响应引发 OOM
+        const chunks: Buffer[] = [];
+        let totalBytes = 0;
+        res.on('data', (chunk: Buffer) => {
+          totalBytes += chunk.byteLength;
+          if (totalBytes > maxBytes) {
+            res.destroy();
+            req.destroy();
+            finishErr(new Error(`OCR 内嵌图实际体积超出上限（${totalBytes} > ${maxBytes}）`));
+            return;
+          }
+          chunks.push(chunk);
+        });
+        res.on('end', () => {
+          if (settled) return;
+          settled = true;
+          clearTotalTimer();
+          const rawHeader = res.headers['content-type'];
+          const rawType = (Array.isArray(rawHeader) ? rawHeader[0] : rawHeader ?? '')
+            .split(';')[0]
+            ?.trim()
+            .toLowerCase();
+          const mimeType = rawType && rawType.startsWith('image/') ? rawType : 'image/png';
+          resolve({ buffer: Buffer.concat(chunks, totalBytes), mimeType });
+        });
+        res.on('error', (err) => finishErr(err));
+      },
+    );
+
+    // 总体墙钟超时保护，防止慢速滴流响应绕过 socket idle timeout（P2）
+    totalTimer = setTimeout(() => {
+      req.destroy();
+      finishErr(new Error(`拉取 OCR 内嵌图总耗时超时（>${timeoutMs}ms）`));
+    }, timeoutMs);
+
+    req.on('timeout', () => {
+      req.destroy();
+      finishErr(new Error(`拉取 OCR 内嵌图超时（>${timeoutMs}ms）`));
+    });
+    req.on('error', (err) => finishErr(err));
+    req.end();
   });
-  if (!res.ok) {
-    throw new Error(`拉取 OCR 内嵌图失败（HTTP ${res.status}）`);
-  }
-  const contentLen = Number(res.headers.get('content-length') ?? '0');
-  if (Number.isFinite(contentLen) && contentLen > maxBytes) {
-    throw new Error(`OCR 内嵌图体积超出上限（${contentLen} > ${maxBytes}）`);
-  }
-  const arr = await res.arrayBuffer();
-  if (arr.byteLength > maxBytes) {
-    throw new Error(`OCR 内嵌图实际体积超出上限（${arr.byteLength} > ${maxBytes}）`);
-  }
-  const rawType = (res.headers.get('content-type') ?? '').split(';')[0]?.trim().toLowerCase();
-  const mimeType = rawType && rawType.startsWith('image/') ? rawType : 'image/png';
-  return { buffer: Buffer.from(arr), mimeType };
 }
 
 /** 同文档内按图片 SHA-256 统计出现页数：横跨 >=3 页的重复图视为页眉/页脚 Logo 跳过 */

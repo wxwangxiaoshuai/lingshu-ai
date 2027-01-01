@@ -1,4 +1,4 @@
-import { and, asc, eq, ilike, inArray, isNull, or, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, ilike, inArray, isNull, or, sql } from 'drizzle-orm';
 import {
   IdFactory,
   type StoreId,
@@ -768,7 +768,10 @@ export const wecomConnectionRepository = {
   async listActiveConnectionsPlatform(
     tx: PlatformTx,
     limit = 500,
+    afterId?: WecomConnectionId,
   ): Promise<readonly Pick<WecomConnectionRow, 'id' | 'tenantId' | 'corpId'>[]> {
+    const conds = [eq(wecomConnections.status, 'ACTIVE'), isNull(wecomConnections.deletedAt)];
+    if (afterId) conds.push(gt(wecomConnections.id, afterId));
     return tx
       .select({
         id: wecomConnections.id,
@@ -776,8 +779,8 @@ export const wecomConnectionRepository = {
         corpId: wecomConnections.corpId,
       })
       .from(wecomConnections)
-      .where(and(eq(wecomConnections.status, 'ACTIVE'), isNull(wecomConnections.deletedAt)))
-      .orderBy(asc(wecomConnections.createdAt))
+      .where(and(...conds))
+      .orderBy(asc(wecomConnections.id))
       .limit(limit);
   },
 

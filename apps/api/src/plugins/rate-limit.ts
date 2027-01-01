@@ -32,13 +32,18 @@ export const DEFAULT_PUBLIC_RATE_LIMIT_RULES: readonly PublicRateLimitRule[] = [
   },
   {
     scope: 'auth_login',
-    prefixes: ['/api/v1/merchant/auth/login/', '/api/v1/admin/auth/login'],
+    prefixes: [
+      '/api/v1/merchant/auth/login/',
+      '/api/v1/merchant/auth/register',
+      '/api/v1/merchant/auth/password/reset',
+      '/api/v1/admin/auth/login',
+    ],
     limit: 30,
     windowSeconds: 60,
   },
   {
     scope: 'public_content',
-    prefixes: ['/api/v1/public/geo/', '/api/v1/public/wecom-media/'],
+    prefixes: ['/api/v1/public/geo/', '/api/v1/public/wecom-media/', '/api/v1/public/invites/'],
     limit: 60,
     windowSeconds: 60,
   },

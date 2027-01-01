@@ -295,7 +295,7 @@ export function createSubscriptionRefundService(deps: SubscriptionRefundServiceD
   }
 
   async function beforeRefundCreate(ctx: OrderBeforeRefundCreateContext): Promise<void> {
-    const tx = ctx.tx as TenantTx;
+    const tx = ctx.tx;
     const { tenantId } = ctx.order;
     const { businessQuoteId: quoteId, operatorUserId, reason, idempotencyKey, amountMicros } = ctx;
     if (ctx.refundPlanId) return planHooks().beforeRefundCreate(ctx);
@@ -326,7 +326,7 @@ export function createSubscriptionRefundService(deps: SubscriptionRefundServiceD
     refund,
     traceId,
   }) => {
-    const pgTx = tx as TenantTx;
+    const pgTx = tx;
     const now = refund.refundedAt ?? new Date();
     if (refund.refundPlanId) return planHooks().onOrderRefunded({ tx, order, refund, traceId });
     const record = await deps.subStore.findRefundRecordByIdempotencyKey(
@@ -498,7 +498,7 @@ export function createSubscriptionRefundService(deps: SubscriptionRefundServiceD
     onOrderRefundFailed: async (ctx: Parameters<NonNullable<OrderFulfillmentHandler['onOrderRefundFailed']>>[0]) => {
       if (ctx.refund.refundPlanId) return planHooks().onOrderRefundFailed(ctx);
       if (!deps.refundPlanService) return;
-      const tx = ctx.tx as TenantTx;
+      const tx = ctx.tx;
       // 恢复暂停并顺延订阅终点、积分有效期，补发被拦住的到期发放（BR-20 / AC-40）
       const afterCommit = await deps.refundPlanService.recoverOrderPauseInTx(
         tx, ctx.order.tenantId, ctx.order.id, `resume:${ctx.refund.id}`, await segRepo.clock(tx),

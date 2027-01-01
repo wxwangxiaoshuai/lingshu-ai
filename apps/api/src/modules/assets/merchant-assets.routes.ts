@@ -13,7 +13,7 @@ export function registerMerchantAssetRoutes(
   quote: ReturnType<typeof createAssetQuote>,submit:ReturnType<typeof createAssetSubmission>,
 ) {
   const write = {preHandler:[guards.requireMerchantAuth({isWriteAction:true})]};
-  app.post('/assets/quote',{preHandler:[guards.requireMerchantAuth()]},async req=>
+  app.post('/assets/quote',{preHandler:[guards.requireMerchantAuth({isWriteAction:false})]},async req=>
     ApiResult.ok(await quote(req.tenantContext!,AssetQuoteRequestSchema.parse(req.body)),req.traceId));
   app.post('/assets/batch/understand',write,async req=>
     ApiResult.ok(await submit(req.tenantContext!,AssetUnderstandRequestSchema.parse(req.body)),req.traceId));

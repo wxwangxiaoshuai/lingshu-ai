@@ -391,18 +391,41 @@ export function createDesktopAssetSyncService(deps: DesktopAssetSyncDeps) {
       ) {
         const storeKey = settled.storeId ?? 'brand_shared';
         const aggKey = RedisKeys.desktopAssetSyncAgg(device.tenantId, storeKey);
-        const raw = await deps.redis.get(aggKey);
-        const prev = raw
-          ? (JSON.parse(raw) as { generation: number; batchIds: string[]; assetIds: string[] })
-          : { generation: 0, batchIds: [], assetIds: [] };
-        const generation = prev.generation + 1;
-        const nextPayload = {
-          generation,
-          batchIds: [...new Set([...prev.batchIds, settled.id])],
-          assetIds: [...new Set([...prev.assetIds, ...settled.uploadedAssetIds])],
-          lastEventAtIso: now.toISOString(),
-        };
-        await deps.redis.set(aggKey, JSON.stringify(nextPayload), 'EX', AGG_TTL_SEC);
+        // 原子合并批次/素材并递增 generation，杜绝多目录并发结批互相覆盖丢批次（D-09）
+        const MERGE_AGG_LUA = `
+local raw = redis.call('GET', KEYS[1])
+local prev = raw and cjson.decode(raw) or { generation = 0, batchIds = {}, assetIds = {} }
+local gen = tonumber(prev.generation or 0) + 1
+local bSet = {}
+local batchIds = {}
+for _, v in ipairs(prev.batchIds or {}) do
+  if not bSet[v] then bSet[v] = true; batchIds[#batchIds + 1] = v end
+end
+if not bSet[ARGV[1]] then batchIds[#batchIds + 1] = ARGV[1] end
+local aSet = {}
+local assetIds = {}
+for _, v in ipairs(prev.assetIds or {}) do
+  if not aSet[v] then aSet[v] = true; assetIds[#assetIds + 1] = v end
+end
+local incoming = cjson.decode(ARGV[2])
+for _, v in ipairs(incoming) do
+  if not aSet[v] then aSet[v] = true; assetIds[#assetIds + 1] = v end
+end
+local nextObj = { generation = gen, batchIds = batchIds, assetIds = assetIds, lastEventAtIso = ARGV[3] }
+redis.call('SET', KEYS[1], cjson.encode(nextObj), 'EX', tonumber(ARGV[4]))
+return gen
+`;
+        const generation = Number(
+          await deps.redis.eval(
+            MERGE_AGG_LUA,
+            1,
+            aggKey,
+            settled.id,
+            JSON.stringify(settled.uploadedAssetIds),
+            now.toISOString(),
+            String(AGG_TTL_SEC),
+          ),
+        );
         await deps.enqueueOpportunityAgg({
           tenantId: device.tenantId,
           storeKey,

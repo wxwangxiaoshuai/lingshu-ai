@@ -22,8 +22,10 @@ import {
   type CommentMiningService,
 } from '@lingshu/core-domains/comment-mining';
 import type { PrefillWaitBroker } from './prefill-wait.js';
+import type { AuthGuards } from '../../plugins/auth-guard.js';
 
 export interface MerchantCommentMiningRoutesDeps {
+  readonly guards: AuthGuards;
   readonly db: LingShuDb;
   readonly commentMiningService: CommentMiningService;
   readonly slotSelector: DesktopSlotSelector;
@@ -39,8 +41,15 @@ export function registerMerchantCommentMiningRoutes(
   app: FastifyInstance,
   deps: MerchantCommentMiningRoutesDeps,
 ): void {
+  const chatReadAuth = deps.guards.requireMerchantAuth({ permission: 'workspace.chat' });
+  const chatWriteAuth = deps.guards.requireMerchantAuth({ permission: 'workspace.chat', isWriteAction: true });
+  const desktopWriteAuth = deps.guards.requireMerchantAuth({ permission: 'desktop.operate', isWriteAction: true });
+  const configWriteAuth = deps.guards.requireMerchantAuth({ permission: 'agent.config.manage', isWriteAction: true });
+  const leadReadAuth = deps.guards.requireMerchantAuth({ permission: 'lead.view' });
+  const leadWriteAuth = deps.guards.requireMerchantAuth({ permission: 'lead.follow', isWriteAction: true });
+
   // 1. 获取回复模式偏好、实时配额余量与三段式冷启动状态
-  app.get('/comment-mining/preferences', async (req) => {
+  app.get('/comment-mining/preferences', { preHandler: [chatReadAuth] }, async (req) => {
     const ctx = req.tenantContext!;
     assertPermission(ctx, 'workspace.chat');
     const data = await deps.commentMiningService.getPreferencesAndQuota(ctx);
@@ -48,7 +57,7 @@ export function registerMerchantCommentMiningRoutes(
   });
 
   // 2. 切换回复模式（切 DESKTOP_PREFILL 限老板/店长且必传风险知情确认）
-  app.put('/comment-mining/preferences/reply-mode', async (req) => {
+  app.put('/comment-mining/preferences/reply-mode', { preHandler: [desktopWriteAuth] }, async (req) => {
     const ctx = req.tenantContext!;
     assertPermission(ctx, 'desktop.operate');
     const body = UpdateCommentReplyModeBodySchema.parse(req.body ?? {});
@@ -63,7 +72,7 @@ export function registerMerchantCommentMiningRoutes(
   });
 
   // 3. 更新 946 PUBLIC_COMMENT_PATROL 自动巡检绑定槽位列表
-  app.put('/comment-mining/preferences/patrol-slots', async (req) => {
+  app.put('/comment-mining/preferences/patrol-slots', { preHandler: [configWriteAuth] }, async (req) => {
     const ctx = req.tenantContext!;
     assertPermission(ctx, 'agent.config.manage');
     const body = UpdateCommentPatrolSlotsBodySchema.parse(req.body ?? {});
@@ -72,7 +81,7 @@ export function registerMerchantCommentMiningRoutes(
   });
 
   // 4. 单条或整批幂等入 944 线索池（强制 autoHandoff: false，按实时套餐动态解锁）
-  app.post('/comment-mining/items/ingest', async (req) => {
+  app.post('/comment-mining/items/ingest', { preHandler: [leadWriteAuth] }, async (req) => {
     const ctx = req.tenantContext!;
     assertPermission(ctx, 'lead.follow');
     const body = IngestCommentItemsBodySchema.parse(req.body ?? {});
@@ -81,7 +90,7 @@ export function registerMerchantCommentMiningRoutes(
   });
 
   // 5. 更新单条评论状态为 REPLIED 或 IGNORED（同事务推进已入池 NEW 线索至 CONTACTING）
-  app.post('/comment-mining/items/:itemId/status', async (req) => {
+  app.post('/comment-mining/items/:itemId/status', { preHandler: [leadWriteAuth] }, async (req) => {
     const ctx = req.tenantContext!;
     assertPermission(ctx, 'lead.follow');
     const itemId = CommentLeadItemIdSchema.parse((req.params as { itemId?: string }).itemId);
@@ -91,7 +100,7 @@ export function registerMerchantCommentMiningRoutes(
   });
 
   // 6. 商家行内微调话术二次防吞评 + 980 合规检查
-  app.post('/comment-mining/items/:itemId/recheck-reply', async (req) => {
+  app.post('/comment-mining/items/:itemId/recheck-reply', { preHandler: [chatWriteAuth] }, async (req) => {
     const ctx = req.tenantContext!;
     assertPermission(ctx, 'workspace.chat');
     const itemId = CommentLeadItemIdSchema.parse((req.params as { itemId?: string }).itemId);
@@ -101,7 +110,7 @@ export function registerMerchantCommentMiningRoutes(
   });
 
   // 7. 桌面端辅助定位预填草稿（离线 0ms 回退 LIGHT_COPY；在线 15s pubsub 同步等待）
-  app.post('/comment-mining/items/:itemId/prefill-reply', async (req) => {
+  app.post('/comment-mining/items/:itemId/prefill-reply', { preHandler: [leadWriteAuth] }, async (req) => {
     const ctx = req.tenantContext!;
     assertPermission(ctx, 'workspace.chat');
     assertPermission(ctx, 'lead.follow');
@@ -212,7 +221,7 @@ export function registerMerchantCommentMiningRoutes(
   });
 
   // 8. 927/944 7 天昵称软归因候选检索
-  app.get('/comment-mining/soft-attribution/candidates', async (req) => {
+  app.get('/comment-mining/soft-attribution/candidates', { preHandler: [leadReadAuth] }, async (req) => {
     const ctx = req.tenantContext!;
     assertPermission(ctx, 'lead.view');
     const query = SoftAttributionQuerySchema.parse(req.query ?? {});
@@ -225,7 +234,7 @@ export function registerMerchantCommentMiningRoutes(
   });
 
   // 9. 927/944 一键合并软归因
-  app.post('/comment-mining/items/:itemId/merge-attribution', async (req) => {
+  app.post('/comment-mining/items/:itemId/merge-attribution', { preHandler: [leadWriteAuth] }, async (req) => {
     const ctx = req.tenantContext!;
     assertPermission(ctx, 'lead.follow');
     const itemId = CommentLeadItemIdSchema.parse((req.params as { itemId?: string }).itemId);

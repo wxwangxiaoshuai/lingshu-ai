@@ -1,8 +1,9 @@
+import type { TenantTx } from '@lingshu/db';
 import { AppError, type TraceId } from '@lingshu/shared';
-import type { OrderEntity, OrderTxHandle, RefundOrderEntity } from './domain/order.types.js';
+import type { OrderEntity, RefundOrderEntity } from './domain/order.types.js';
 
 export interface OrderFulfillmentContext {
-  readonly tx: OrderTxHandle;
+  readonly tx: TenantTx;
   readonly order: OrderEntity;
   readonly traceId: TraceId;
 }
@@ -18,7 +19,7 @@ export interface OrderBeforeRefundCreateContext {
   readonly refundPlanId?: string | undefined;
   readonly operatorUserId: RefundOrderEntity['operatorUserId'];
   readonly reason: string;
-  readonly tx: OrderTxHandle;
+  readonly tx: TenantTx;
   readonly order: OrderEntity;
   readonly amountMicros: number;
   readonly idempotencyKey: string;

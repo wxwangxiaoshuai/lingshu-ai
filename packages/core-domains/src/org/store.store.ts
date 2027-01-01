@@ -176,7 +176,7 @@ export function createPgStoreDataStore(
         if (!row) return null;
         return { id: row.id as StoreId, tenantId: row.tenantId as TenantId, name: row.name, status: row.status };
       };
-      return tx ? exec(tx as TenantTx) : withTenantTransaction(db, tenantId, exec);
+      return tx ? exec(tx) : withTenantTransaction(db, tenantId, exec);
     },
 
     async listStoresMap(tenantId, tx) {
@@ -193,7 +193,7 @@ export function createPgStoreDataStore(
         }
         return map;
       };
-      return tx ? exec(tx as TenantTx) : withTenantTransaction(db, tenantId, exec);
+      return tx ? exec(tx) : withTenantTransaction(db, tenantId, exec);
     },
   };
 }

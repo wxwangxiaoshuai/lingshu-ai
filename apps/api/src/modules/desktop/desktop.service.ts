@@ -33,6 +33,9 @@ import {
   kickRevokedDesktopDevice,
   publishDesktopUnbindFollowups,
   settleDesktopUnbindInTx,
+  type CommentScanSettledItem,
+  type PoiReviewsSettledItem,
+  type ViralDesktopSettledItem,
 } from './desktop-unbind.js';
 import type { RedisHandle } from '@lingshu/redis';
 
@@ -163,6 +166,9 @@ export interface DesktopServiceDeps {
     readonly probeResultId?: string;
     readonly terminalClass: 'CANCELLED' | 'RECONCILE_REQUIRED';
   }) => Promise<void>;
+  readonly enqueueViralDesktopSettled?: (payload: ViralDesktopSettledItem) => Promise<void>;
+  readonly enqueueCommentScanSettled?: (payload: CommentScanSettledItem) => Promise<void>;
+  readonly enqueueMapPoiReviewsSettled?: (payload: PoiReviewsSettledItem) => Promise<void>;
 }
 
 function isTenantWideRole(role: TenantContext['role']): boolean {
@@ -745,7 +751,16 @@ export function createDesktopService(deps: DesktopServiceDeps) {
       assertPermission(ctx, 'desktop.bind');
       const now = new Date();
 
-      const { cancelledCount, reconcileCount, wakes, committed, geoSettledItems } = await withTenantTransaction(
+      const {
+        cancelledCount,
+        reconcileCount,
+        wakes,
+        committed,
+        geoSettledItems,
+        viralSettledItems,
+        commentScanSettledItems,
+        poiReviewsSettledItems,
+      } = await withTenantTransaction(
         deps.db,
         ctx.tenantId,
         async (tx) => {
@@ -777,6 +792,15 @@ export function createDesktopService(deps: DesktopServiceDeps) {
 
       if (geoSettledItems.length > 0 && deps.enqueueGeoDesktopSettled) {
         await Promise.allSettled(geoSettledItems.map((p) => deps.enqueueGeoDesktopSettled!(p)));
+      }
+      if (viralSettledItems.length > 0 && deps.enqueueViralDesktopSettled) {
+        await Promise.allSettled(viralSettledItems.map((p) => deps.enqueueViralDesktopSettled!(p)));
+      }
+      if (commentScanSettledItems.length > 0 && deps.enqueueCommentScanSettled) {
+        await Promise.allSettled(commentScanSettledItems.map((p) => deps.enqueueCommentScanSettled!(p)));
+      }
+      if (poiReviewsSettledItems.length > 0 && deps.enqueueMapPoiReviewsSettled) {
+        await Promise.allSettled(poiReviewsSettledItems.map((p) => deps.enqueueMapPoiReviewsSettled!(p)));
       }
 
       // 事务提交后先写 120s 撤销黑名单，再原子 GET+DEL 读取最新在线路由（防事务期间重连至新实例漏踢）

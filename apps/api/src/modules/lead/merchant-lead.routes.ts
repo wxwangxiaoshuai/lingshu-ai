@@ -74,9 +74,11 @@ export function registerMerchantLeadRoutes(
   });
   const followAuth = deps.guards.requireMerchantAuth({
     permission: 'lead.follow',
+    isWriteAction: true,
   });
   const handoffAuth = deps.guards.requireMerchantAuth({
     permission: 'lead.handoff',
+    isWriteAction: true,
   });
 
   /** 1. 线索分页列表（脱敏 + 可读名称 + 单多店收窄） */

@@ -110,6 +110,11 @@ export function registerAdminJobRoutes(
       triggeredBy: req.tenantContext!.userId,
       payload: body,
     });
+    await appendJobAudit(deps, req, 'admin.jobs.scheduler.triggered', jobName, {
+      jobName,
+      jobId: triggered.jobId,
+      queueName: triggered.queueName,
+    });
     return ApiResult.ok(
       {
         jobId: triggered.jobId,
@@ -151,6 +156,7 @@ export function registerAdminJobRoutes(
     const queueName = parseQueueNameOr404(params.queueName);
     const { jobId } = JobIdParamSchema.parse({ jobId: params.jobId });
     await deps.jobControl.retryFailedJob(queueName, jobId);
+    await appendJobAudit(deps, req, 'admin.jobs.job.retried', jobId, { queueName, jobId });
     return ApiResult.ok({ queueName, jobId, retried: true }, req.traceId);
   });
 
@@ -236,6 +242,7 @@ export function registerAdminJobRoutes(
     const dlqQueueName = parseDlqQueueNameOr404(params.dlqQueueName);
     const { jobId } = JobIdParamSchema.parse({ jobId: params.jobId });
     await deps.jobControl.deleteDlqJob(dlqQueueName, jobId);
+    await appendJobAudit(deps, req, 'admin.jobs.dlq.deleted', jobId, { queueName: dlqQueueName, jobId });
     return ApiResult.ok({ dlqQueueName, jobId, deleted: true }, req.traceId);
   });
 }

@@ -162,9 +162,32 @@ export function createDesktopAssetOpportunityHandler(deps: DesktopAssetOpportuni
       return { outcome: 'DEFERRED_TO_MORNING' };
     }
 
-    await deps.redis.del(aggKey);
-    const batchIds = agg.batchIds as DesktopAssetSyncBatchId[];
-    const assetIds = agg.assetIds as AssetId[];
+    // 原子校验 generation 并消费删除，防止 GET 与 DEL 之间并发写入的新批次被静默清除（D-09）
+    const CONSUME_AGG_LUA = `
+local raw = redis.call('GET', KEYS[1])
+if not raw then return nil end
+local obj = cjson.decode(raw)
+if ARGV[2] ~= '1' and tonumber(obj.generation or 0) ~= tonumber(ARGV[1]) then
+  return 'SUPERSEDED'
+end
+redis.call('DEL', KEYS[1])
+return raw
+`;
+    const consumedRaw =
+      typeof (deps.redis as { eval?: (...args: unknown[]) => Promise<unknown> }).eval === 'function'
+        ? await (deps.redis as { eval: (...args: unknown[]) => Promise<unknown> }).eval(
+            CONSUME_AGG_LUA,
+            1,
+            aggKey,
+            String(payload.generation),
+            payload.isMorningFlush ? '1' : '0',
+          )
+        : (await deps.redis.del(aggKey), rawAgg);
+    if (!consumedRaw) return { outcome: 'AGG_EMPTY' };
+    if (consumedRaw === 'SUPERSEDED') return { outcome: 'SUPERSEDED_BY_NEWER_BATCH' };
+    const finalAgg = JSON.parse(String(consumedRaw)) as { generation: number; batchIds: string[]; assetIds: string[] };
+    const batchIds = finalAgg.batchIds as DesktopAssetSyncBatchId[];
+    const assetIds = finalAgg.assetIds as AssetId[];
     if (assetIds.length === 0) {
       await withTenantTransaction(deps.db, payload.tenantId, (tx) =>
         desktopAssetSyncRepo.markBatchesBroadcastStatus(tx, payload.tenantId, batchIds, 'SKIPPED_EMPTY', null, now),

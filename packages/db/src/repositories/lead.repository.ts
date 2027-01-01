@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, lte, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, gte, ilike, inArray, isNotNull, isNull, lt, lte, or, sql, type SQL } from 'drizzle-orm';
 import {
   IdFactory,
   type HandoffId,
@@ -627,40 +627,45 @@ export const leadRepository = {
     now: Date,
     limit = 200,
     cooldownMs = 24 * 60 * 60 * 1000,
+    afterTenantId?: TenantId,
   ): Promise<TenantId[]> {
     const cooldownBefore = new Date(now.getTime() - cooldownMs);
+    const slaConds = [
+      isNull(leads.deletedAt),
+      eq(leads.status, 'NEW'),
+      isNull(leads.lastFollowedAt),
+      slaDue(now),
+      or(isNull(leads.slaAlertedAt), lte(leads.slaAlertedAt, cooldownBefore)),
+    ];
+    const followConds = [
+      isNull(leads.deletedAt),
+      inArray(leads.status, ['NEW', 'CONTACTING', 'QUALIFIED']),
+      isNotNull(leads.nextFollowUpAt),
+      lte(leads.nextFollowUpAt, now),
+      or(isNull(leads.followupAlertedAt), lte(leads.followupAlertedAt, cooldownBefore)),
+    ];
+    if (afterTenantId) {
+      slaConds.push(gt(leads.tenantId, afterTenantId));
+      followConds.push(gt(leads.tenantId, afterTenantId));
+    }
     const [slaRows, followRows] = await Promise.all([
       tx
         .selectDistinct({ tenantId: leads.tenantId })
         .from(leads)
-        .where(
-          and(
-            isNull(leads.deletedAt),
-            eq(leads.status, 'NEW'),
-            isNull(leads.lastFollowedAt),
-            slaDue(now),
-            or(isNull(leads.slaAlertedAt), lte(leads.slaAlertedAt, cooldownBefore)),
-          ),
-        )
+        .where(and(...slaConds))
+        .orderBy(asc(leads.tenantId))
         .limit(limit),
       tx
         .selectDistinct({ tenantId: leads.tenantId })
         .from(leads)
-        .where(
-          and(
-            isNull(leads.deletedAt),
-            inArray(leads.status, ['NEW', 'CONTACTING', 'QUALIFIED']),
-            isNotNull(leads.nextFollowUpAt),
-            lte(leads.nextFollowUpAt, now),
-            or(isNull(leads.followupAlertedAt), lte(leads.followupAlertedAt, cooldownBefore)),
-          ),
-        )
+        .where(and(...followConds))
+        .orderBy(asc(leads.tenantId))
         .limit(limit),
     ]);
     const set = new Set<TenantId>();
     for (const r of slaRows) set.add(r.tenantId as TenantId);
     for (const r of followRows) set.add(r.tenantId as TenantId);
-    return Array.from(set);
+    return Array.from(set).sort().slice(0, limit);
   },
 
   /** 批量更新防漏单播报冷却时间 */

@@ -26,6 +26,7 @@ const rules = {
   B3: '禁止计费报价与套餐策略硬编码兜底或重复定义 loadPlanAgentPolicy',
   E1: '外部恢复边界违规：本地/DISPATCH未知异常不得计上游熔断，自动化路径不得放宽UNKNOWN释冻守卫或裸调releaseHold',
   C3: '缓存生命周期违规：禁止 BILLING/AUTH 配置非零 maxStaleMs/maxEntries，禁止生产缓存模块绕过公共引擎使用无界 Map 缓存',
+  A1: '受保护的商家端/管理端路由必须显式挂载 preHandler 鉴权守卫（requireMerchantAuth / requireAdminAuth），严禁裸注册路由',
   Q1: '核实队列幂等键的租户、任务作用域及重放语义',
 };
 
@@ -88,6 +89,32 @@ function directRules(node, file, emit) {
     if (/(?:(?:localStorage|sessionStorage)|\[['"](?:localStorage|sessionStorage)['"]\])$/.test(owner)
       && /(?:\bMERCHANT_STORE_STORAGE_KEY\b|\bCONTEXT_KEY\b|ls\.merchant\.(?:currentStoreId|context))/.test(keyArg)) {
       emit('M1', 'directStorage');
+    }
+  }
+  const isProtectedRoutesFile =
+    /^apps\/api\/src\/modules\/.*\/(?:merchant|admin)-.*\.routes\.ts$/.test(file) &&
+    !/(?:merchant|admin)-auth\.routes\.ts$/.test(file);
+  if (isProtectedRoutesFile && ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)) {
+    const method = node.expression.name.text;
+    const targetObj = node.expression.expression.getText();
+    if (/^(?:get|post|put|patch|delete)$/.test(method) && /^(?:app|fastify|merchantApp|adminApp)$/.test(targetObj)) {
+      const routePath = node.arguments[0]?.getText() ?? '';
+      const optsArg = node.arguments.length >= 3 ? node.arguments[1] : undefined;
+      const hasInlinePreHandler =
+        optsArg &&
+        ts.isObjectLiteralExpression(optsArg) &&
+        optsArg.properties.some(
+          (p) =>
+            (ts.isPropertyAssignment(p) || ts.isShorthandPropertyAssignment(p)) &&
+            p.name.getText() === 'preHandler',
+        );
+      const hasVarPreHandler =
+        optsArg &&
+        ts.isIdentifier(optsArg) &&
+        new RegExp(`\\b${optsArg.text}\\s*=\\s*\\{[^}]*\\bpreHandler\\b`).test(node.getSourceFile().text);
+      if (!hasInlinePreHandler && !hasVarPreHandler) {
+        emit('A1', `${method}:${routePath.replace(/['"`]/g, '')}`);
+      }
     }
   }
 }

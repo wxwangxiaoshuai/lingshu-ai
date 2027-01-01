@@ -1,3 +1,4 @@
+import type { TenantTx } from '@lingshu/db';
 import type {
   MerchantSubRole,
   TraceId,
@@ -141,15 +142,15 @@ export interface TeamDataStorePort {
     displayName: string;
     passwordHash: string;
   }): Promise<{ requestId: TeamJoinRequestId; status: 'PENDING' }>;
-  countNonOwnerByStore(tenantId: TenantId, storeId: StoreId, tx?: unknown): Promise<number>;
-  listNonOwnerIdsByStore(tenantId: TenantId, storeId: StoreId, tx?: unknown): Promise<UserId[]>;
+  countNonOwnerByStore(tenantId: TenantId, storeId: StoreId, tx?: TenantTx): Promise<number>;
+  listNonOwnerIdsByStore(tenantId: TenantId, storeId: StoreId, tx?: TenantTx): Promise<UserId[]>;
   reassignOwnerStoreIfMatched(
     tenantId: TenantId,
     deletedStoreId: StoreId,
     nextStoreId: StoreId | null,
-    tx?: unknown,
+    tx?: TenantTx,
   ): Promise<void>;
-  countStoreMembersMap(tenantId: TenantId, tx?: unknown): Promise<Map<StoreId, { active: number; total: number }>>;
+  countStoreMembersMap(tenantId: TenantId, tx?: TenantTx): Promise<Map<StoreId, { active: number; total: number }>>;
 }
 
 export type TeamInviteComputedStatus = TeamInviteStatus;
