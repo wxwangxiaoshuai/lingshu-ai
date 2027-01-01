@@ -63,6 +63,7 @@ export function createSysNavPack(): SystemCapabilityPack {
       '引导用户直达商家端具体业务页面（如知识库详情、审批中心、订阅账单、门店设置）。自动校验目标页权限，无权时仅返回纯文本建议，绝不产出无效跳转卡。',
     parameters: SYS_NAV_OPEN_PARAMS,
     requiredPermission: 'workspace.chat',
+    isReadOnly: true,
     timeoutMs: 5_000,
     retryable: true,
     async execute(ctx, args): Promise<ToolA2uiResultMarker | Record<string, unknown>> {

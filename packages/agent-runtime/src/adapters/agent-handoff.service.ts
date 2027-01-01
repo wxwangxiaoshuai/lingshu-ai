@@ -700,13 +700,29 @@ export function createAgentHandoffService(deps: {
               );
 
         const activeLineage = lineage.filter((h) => h.status === 'DISPATCHED' || h.status === 'ACCEPTED');
-        const hopCount = Math.min(HANDOFF_MAX_HOPS, activeLineage.length + 1);
         const visitedSet = new Set<string>([input.fromAgentCode]);
+        const rawHopCount = activeLineage.length + 1;
         for (const h of activeLineage) {
           visitedSet.add(h.fromAgentCode);
           visitedSet.add(h.toAgentCode);
         }
-        const visitedAgents = Array.from(visitedSet).slice(0, HANDOFF_MAX_HOPS + 1);
+        // 在 Schema.parse 之前先按真实跳数与完整访问集执行防环/最大跳数硬门禁，严禁静默钳制绕过
+        if (rawHopCount > HANDOFF_MAX_HOPS) {
+          throw AppError.of({
+            code: 'HANDOFF_LOOP_DETECTED',
+            httpStatus: 400,
+            message: `跨员工交接跳数已达上限（${HANDOFF_MAX_HOPS} 跳），已触发防环拦截`,
+          });
+        }
+        if (visitedSet.has(input.toAgentCode)) {
+          throw AppError.of({
+            code: 'HANDOFF_LOOP_DETECTED',
+            httpStatus: 400,
+            message: `检测到跨员工循环交接（${input.toAgentCode} 已在当前交接链路中），已触发防环拦截`,
+          });
+        }
+        const hopCount = rawHopCount;
+        const visitedAgents = Array.from(visitedSet);
 
         const handoffId = IdFactory.handoff();
         const packet = HandoffPacketSchema.parse({

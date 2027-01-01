@@ -770,9 +770,9 @@ export async function prepareRunContext(deps: {
   if (connectorCatalogSummary) {
     pluginCtx.systemPromptExtras.push(connectorCatalogSummary);
   }
-  const skillRequiredConnectors = new Set<string>();
+  const skillConnectorPairs: Array<{ readonly connectors: readonly string[]; readonly tools: readonly string[] }> = [];
   if (input.selectedSkillCodes?.length) {
-    // 单次批量解析预载技能，联动解锁 requiredSystemPacks / requiredConnectors，并写入 Layer 5 dynamicTailHints 保护 Prefix Cache
+    // 单次批量解析预载技能，联动解锁 requiredSystemPacks / requiredConnectors（严格遵守 requiredTools 工具级白名单），并写入 Layer 5 dynamicTailHints
     const MAX_PRELOADED_SKILLS_CHARS = 24_000;
     const loadedSkills = deps.skillCatalog.loadSkillsContentBatch
       ? await deps.skillCatalog
@@ -809,8 +809,12 @@ export async function prepareRunContext(deps: {
             }
           }
         }
-        for (const connRef of skill.requiredConnectors ?? []) {
-          if (connRef.trim()) skillRequiredConnectors.add(connRef.trim());
+        const cleanedConns = (skill.requiredConnectors ?? []).map((c) => c.trim()).filter(Boolean);
+        if (cleanedConns.length > 0) {
+          skillConnectorPairs.push({
+            connectors: cleanedConns,
+            tools: (skill.requiredTools ?? []).map((t) => t.trim()).filter(Boolean),
+          });
         }
         const block = `### [已预载技能] ${skill.title} (${skill.skillCode})\n${skill.content}`;
         if (totalChars + block.length <= MAX_PRELOADED_SKILLS_CHARS) {
@@ -837,29 +841,57 @@ export async function prepareRunContext(deps: {
     }
   }
   // 若用户显式勾选连接器或预载技能声明了 requiredConnectors，首轮按 connectorPolicy 三方交集预挂载其工具 Schema
-  // 严守单轮屏蔽（selectedConnectorIds: []）与 allowedIds 原始语义（undefined 时允许按 slug 解析）
+  // 严守单轮屏蔽（selectedConnectorIds: []）与 allowedIds 原始语义；技能维度必须走 resolveToolsForSkill 遵守 requiredTools 白名单
   const isConnectorsExplicitlyDisabled =
     input.selectedConnectorIds !== undefined && input.selectedConnectorIds.length === 0;
-  const mergedPreMountConnectors = Array.from(
-    new Set([...(input.selectedConnectorIds ?? []), ...skillRequiredConnectors]),
-  );
-  if (
-    allowExternal &&
-    deps.capabilityProvider &&
-    !isConnectorsExplicitlyDisabled &&
-    mergedPreMountConnectors.length > 0
-  ) {
-    const preMounted = await deps.capabilityProvider
-      .resolveConnectorTools(
-        input.ctx,
-        mergedPreMountConnectors,
-        input.selectedConnectorIds,
-        connectorPolicy,
-        agentConnectorScope,
-      )
-      .catch(() => ({ tools: [], missingConnectors: [], blockedByPolicyConnectors: [] }));
-    if (preMounted.tools.length > 0) {
-      mountDynamicToolsIntoRun(pluginCtx, preMounted.tools);
+  if (allowExternal && deps.capabilityProvider && !isConnectorsExplicitlyDisabled) {
+    const explicitConnectorIds = input.selectedConnectorIds ?? [];
+    if (explicitConnectorIds.length > 0) {
+      const preMounted = await deps.capabilityProvider
+        .resolveConnectorTools(
+          input.ctx,
+          explicitConnectorIds,
+          input.selectedConnectorIds,
+          connectorPolicy,
+          agentConnectorScope,
+        )
+        .catch(() => ({ tools: [], missingConnectors: [], blockedByPolicyConnectors: [] }));
+      if (preMounted.tools.length > 0) {
+        mountDynamicToolsIntoRun(pluginCtx, preMounted.tools);
+      }
+    }
+    if (skillConnectorPairs.length > 0) {
+      const missingSet = new Set<string>();
+      const blockedSet = new Set<string>();
+      for (const pair of skillConnectorPairs) {
+        const resolved = await deps.capabilityProvider
+          .resolveToolsForSkill(
+            input.ctx,
+            pair.connectors,
+            pair.tools,
+            input.selectedConnectorIds,
+            connectorPolicy,
+            agentConnectorScope,
+          )
+          .catch(() => ({ tools: [], missingConnectors: [], blockedByPolicyConnectors: [] }));
+        if (resolved.tools.length > 0) {
+          mountDynamicToolsIntoRun(pluginCtx, resolved.tools);
+        }
+        for (const m of resolved.missingConnectors ?? []) missingSet.add(m);
+        for (const b of resolved.blockedByPolicyConnectors ?? []) blockedSet.add(b);
+      }
+      const degradedHints: string[] = [];
+      if (blockedSet.size > 0) {
+        degradedHints.push(
+          `受岗位权限边界限制，未挂载外部连接器：${[...blockedSet].join(', ')}；请先基于已有资料降级产出草稿。`,
+        );
+      }
+      if (missingSet.size > 0) {
+        degradedHints.push(`预载技能依赖的连接器当前未启用或不可用：${[...missingSet].join(', ')}`);
+      }
+      if (degradedHints.length > 0) {
+        pluginCtx.dynamicTailHints.push(degradedHints.join('\n'));
+      }
     }
   }
   await deps.plugins.runAssembleContext(pluginCtx);

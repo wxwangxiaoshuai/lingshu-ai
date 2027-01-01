@@ -577,8 +577,11 @@ export const agentPresetRepository = {
         updatedAt: new Date(),
       })
       .where(
-        sql`${agentPresetVersions.boundSkillCodes} @> ${skillArr}::jsonb
-            OR ${agentPresetVersions.featuredSkillCodes} @> ${skillArr}::jsonb`,
+        and(
+          inArray(agentPresetVersions.status, ['DRAFT', 'PUBLISHED', 'CANARY']),
+          sql`(${agentPresetVersions.boundSkillCodes} @> ${skillArr}::jsonb
+            OR ${agentPresetVersions.featuredSkillCodes} @> ${skillArr}::jsonb)`,
+        ),
       )
       .returning({ id: agentPresetVersions.id });
     return updated.length;

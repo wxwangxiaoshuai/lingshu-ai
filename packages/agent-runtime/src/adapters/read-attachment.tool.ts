@@ -123,6 +123,7 @@ export function createReadAttachmentTool(
       keyword: z.string().trim().min(1).max(200).optional(),
     }),
     requiredPermission: 'workspace.chat',
+    isReadOnly: true,
     timeoutMs: 20_000,
     retryable: true,
     async execute(ctx, args) {

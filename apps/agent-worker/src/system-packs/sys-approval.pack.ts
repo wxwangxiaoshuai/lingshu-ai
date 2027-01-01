@@ -56,6 +56,7 @@ export function createSysApprovalPack(deps: { readonly db: LingShuDb }): SystemC
       '按当前账号角色与门店作用域查询待处理或历史 HITL 业务审批单，并在对话流原位渲染最多 5 张标准审批卡片供用户本人点击确认。严禁代用户审批；查询团队成员自助加入申请请调用 sys_team_list_join_requests。',
     parameters: SYS_APPROVAL_LIST_PARAMS,
     requiredPermission: 'workspace.chat',
+    isReadOnly: true,
     timeoutMs: 8_000,
     retryable: true,
     async execute(ctx, args): Promise<ToolA2uiResultMarker> {
@@ -139,6 +140,7 @@ export function createSysApprovalPack(deps: { readonly db: LingShuDb }): SystemC
     description: '按审批单 ID 查询可读摘要与当前账号是否具备裁决权（对象级越权拦截）。',
     parameters: SYS_APPROVAL_DETAIL_PARAMS,
     requiredPermission: 'workspace.chat',
+    isReadOnly: true,
     timeoutMs: 8_000,
     retryable: true,
     async execute(ctx, args) {

@@ -191,6 +191,7 @@ export function createSysCompliancePack(deps: SysCompliancePackDeps): SystemCapa
       description: '查询本企业的自定义黑名单（禁用词）与持证白名单列表。',
       parameters: LIST_ENTRIES_PARAMS,
       requiredPermission: 'compliance.manage',
+      isReadOnly: true,
       timeoutMs: 8_000,
       retryable: true,
       async execute(ctx, args) {
@@ -203,6 +204,7 @@ export function createSysCompliancePack(deps: SysCompliancePackDeps): SystemCapa
       description: '查询平台允许企业凭资质证明申请白名单豁免的词条清单。',
       parameters: EMPTY_PARAMS,
       requiredPermission: 'compliance.manage',
+      isReadOnly: true,
       timeoutMs: 8_000,
       retryable: true,
       async execute(ctx) {
@@ -216,6 +218,7 @@ export function createSysCompliancePack(deps: SysCompliancePackDeps): SystemCapa
       description: '查询当前企业的东八区私域触达起止时段与法定边界。',
       parameters: EMPTY_PARAMS,
       requiredPermission: 'compliance.manage',
+      isReadOnly: true,
       timeoutMs: 8_000,
       retryable: true,
       async execute(ctx) {
@@ -232,6 +235,7 @@ export function createSysCompliancePack(deps: SysCompliancePackDeps): SystemCapa
       description: '按广告法、平台规则与本企业黑/白名单对文案执行即时合规检测并返回命中说明。',
       parameters: CHECK_TEXT_PARAMS,
       requiredPermission: 'compliance.manage',
+      isReadOnly: true,
       timeoutMs: 10_000,
       retryable: true,
       async execute(ctx, args) {

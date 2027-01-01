@@ -57,10 +57,10 @@ describe('sys-map capability pack', () => {
       { city: '北京', district: '三里屯', industryKeyword: '口腔' },
       new AbortController().signal,
     )) as {
-      ok: boolean;
+      data: { ok: boolean; batchId: string; summary: string };
       __a2uiSurfaces?: unknown[];
     };
-    expect(res.ok).toBe(true);
+    expect(res.data.ok).toBe(true);
     expect(res.__a2uiSurfaces).toHaveLength(1);
   });
 });

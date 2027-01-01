@@ -82,6 +82,9 @@ export interface AdminSkillDto {
   readonly preparation?: SkillPreparation | null | undefined;
   readonly requiredConnectors?: readonly string[];
   readonly requiredTools?: readonly string[];
+  readonly requiredSystemPacks?: readonly string[];
+  readonly targetAgentCodes?: readonly string[];
+  readonly locked?: boolean;
   readonly enabled: boolean;
   readonly updatedAt?: string;
 }
@@ -465,6 +468,9 @@ export const adminCapabilityApi = {
     readonly preparation?: SkillPreparation | null | undefined;
     readonly requiredConnectors?: readonly string[];
     readonly requiredTools?: readonly string[];
+    readonly requiredSystemPacks?: readonly string[];
+    readonly targetAgentCodes?: readonly string[];
+    readonly locked?: boolean;
     readonly enabled?: boolean;
   }): Promise<AdminSkillDto> {
     return adminFetch('/api/v1/admin/agent/skills', {
@@ -489,6 +495,9 @@ export const adminCapabilityApi = {
       readonly preparation?: SkillPreparation | null | undefined;
       readonly requiredConnectors?: readonly string[];
       readonly requiredTools?: readonly string[];
+      readonly requiredSystemPacks?: readonly string[];
+      readonly targetAgentCodes?: readonly string[];
+      readonly locked?: boolean;
       readonly enabled?: boolean;
     },
   ): Promise<AdminSkillDto> {

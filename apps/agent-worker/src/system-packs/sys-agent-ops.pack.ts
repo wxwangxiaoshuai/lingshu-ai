@@ -170,6 +170,7 @@ export function createSysAgentOpsPack(deps: SysAgentOpsPackDeps): SystemCapabili
       parameters: LIST_DOSSIER_PARAMS,
       requiredPermission: 'workspace.chat',
       allowedRoles: ['tenant_owner', 'store_manager'],
+      isReadOnly: true,
       timeoutMs: 8_000,
       retryable: true,
       async execute(ctx, args) {
@@ -183,6 +184,7 @@ export function createSysAgentOpsPack(deps: SysAgentOpsPackDeps): SystemCapabili
       parameters: LIST_SKILLS_PARAMS,
       requiredPermission: 'workspace.chat',
       allowedRoles: ['tenant_owner', 'store_manager'],
+      isReadOnly: true,
       timeoutMs: 8_000,
       retryable: true,
       async execute(ctx, args) {
@@ -199,6 +201,7 @@ export function createSysAgentOpsPack(deps: SysAgentOpsPackDeps): SystemCapabili
       parameters: EMPTY_PARAMS,
       requiredPermission: 'workspace.chat',
       allowedRoles: ['tenant_owner', 'store_manager'],
+      isReadOnly: true,
       timeoutMs: 8_000,
       retryable: true,
       async execute(ctx) {
@@ -248,7 +251,8 @@ export function createSysAgentOpsPack(deps: SysAgentOpsPackDeps): SystemCapabili
       actionType: 'sys_agent_ops.upsert_private_skill',
       async beforeHitlGuard(ctx, args) {
         const pinnedTargets: readonly string[] = args.pinnedAgentCodes ?? [];
-        const allTargets: readonly string[] = [...(args.assignedAgentCodes ?? []), ...pinnedTargets];
+        const assignedTargets: readonly string[] = args.assignedAgentCodes ?? [];
+        const allTargets: readonly string[] = [...assignedTargets, ...pinnedTargets];
         if (allTargets.includes(AGENT_KERNEL_INVARIANTS.DEFAULT_AGENT_CODE)) {
           throw AppError.of({
             code: 'AGENT_ORCHESTRATOR_LOCKED',
@@ -256,38 +260,58 @@ export function createSysAgentOpsPack(deps: SysAgentOpsPackDeps): SystemCapabili
             message: 'AI 经营总管家自动掌握全门店可用技能，不支持单独归属或置顶',
           });
         }
-        const needCountCheck = !args.skillId;
-        const needPinCheck = pinnedTargets.length > 0;
-        if (needCountCheck || needPinCheck) {
-          const { items } = await requireSkill().listTenantSkills(ctx, { includeOfficial: needPinCheck });
-          if (needCountCheck) {
-            const tenantPrivateCount = items.filter((s) => s.scope === 'TENANT').length;
-            if (tenantPrivateCount >= AGENT_PRIVATE_SKILL_MAX_COUNT) {
-              throw AppError.of({
-                code: 'AGENT_SKILL_LIMIT_EXCEEDED',
-                httpStatus: 422,
-                message: `租户私有技能数量已达上限（${AGENT_PRIVATE_SKILL_MAX_COUNT} 条）`,
-              });
+        if (args.enabled === false && allTargets.length > 0) {
+          throw AppError.validation({
+            enabled: ['停用态技能不允许同时绑定或置顶至数字员工，请先启用或移除员工分配'],
+          });
+        }
+        const { items } = await requireSkill().listTenantSkills(ctx, { includeOfficial: true });
+        if (args.skillId) {
+          const existing = items.find((s) => s.id === args.skillId && s.scope === 'TENANT');
+          if (!existing) {
+            throw AppError.notFound('未找到目标租户私有技能，请先确认技能编号后再操作');
+          }
+          const effectiveEnabled = args.enabled ?? existing.enabled;
+          if (!effectiveEnabled && (args.assignedAgentCodes !== undefined || args.pinnedAgentCodes !== undefined)) {
+            throw AppError.validation({
+              enabled: ['停用态技能不允许绑定或置顶至数字员工，请先启用'],
+            });
+          }
+        } else {
+          const tenantPrivateCount = items.filter((s) => s.scope === 'TENANT').length;
+          if (tenantPrivateCount >= AGENT_PRIVATE_SKILL_MAX_COUNT) {
+            throw AppError.of({
+              code: 'AGENT_SKILL_LIMIT_EXCEEDED',
+              httpStatus: 422,
+              message: `租户私有技能数量已达上限（${AGENT_PRIVATE_SKILL_MAX_COUNT} 条）`,
+            });
+          }
+          if (args.skillCode) {
+            const lockedOfficial = items.find(
+              (s) => s.scope === 'PLATFORM' && s.enabled && s.locked && s.skillCode === args.skillCode,
+            );
+            if (lockedOfficial) {
+              throw AppError.forbidden(`官方技能「${lockedOfficial.title}」已锁定，禁止使用相同编码覆写`);
             }
           }
-          if (needPinCheck) {
-            // 排除更新自身技能，逐一核验目标员工当前置顶数是否超过 TENANT_AGENT_PINNED_SKILL_MAX（2 席）
-            const selfSkillCode = args.skillId
-              ? items.find((s) => s.id === args.skillId)?.skillCode
-              : args.skillCode;
-            for (const agentCode of new Set<string>(pinnedTargets)) {
-              const existingPinnedCount = items.filter(
-                (s) => s.pinnedAgentCodes.includes(agentCode) && s.skillCode !== selfSkillCode,
-              ).length;
-              if (existingPinnedCount + 1 > TENANT_AGENT_PINNED_SKILL_MAX) {
-                const displayName = getAiAgentDisplay(agentCode).name;
-                throw AppError.of({
-                  code: 'AGENT_PINNED_SKILL_LIMIT_EXCEEDED',
-                  httpStatus: 422,
-                  message: `「${displayName}」常用招式置顶已满 ${TENANT_AGENT_PINNED_SKILL_MAX} 个，请先取消 1 个已有置顶`,
-                  detail: { agentCode, maxPinned: TENANT_AGENT_PINNED_SKILL_MAX },
-                });
-              }
+        }
+        if (pinnedTargets.length > 0) {
+          // 排除更新自身技能，逐一核验目标员工当前置顶数是否超过 TENANT_AGENT_PINNED_SKILL_MAX（2 席）
+          const selfSkillCode = args.skillId
+            ? items.find((s) => s.id === args.skillId)?.skillCode
+            : args.skillCode;
+          for (const agentCode of new Set<string>(pinnedTargets)) {
+            const existingPinnedCount = items.filter(
+              (s) => s.pinnedAgentCodes.includes(agentCode) && s.skillCode !== selfSkillCode,
+            ).length;
+            if (existingPinnedCount + 1 > TENANT_AGENT_PINNED_SKILL_MAX) {
+              const displayName = getAiAgentDisplay(agentCode).name;
+              throw AppError.of({
+                code: 'AGENT_PINNED_SKILL_LIMIT_EXCEEDED',
+                httpStatus: 422,
+                message: `「${displayName}」常用招式置顶已满 ${TENANT_AGENT_PINNED_SKILL_MAX} 个，请先取消 1 个已有置顶`,
+                detail: { agentCode, maxPinned: TENANT_AGENT_PINNED_SKILL_MAX },
+              });
             }
           }
         }

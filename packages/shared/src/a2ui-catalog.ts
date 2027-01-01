@@ -148,7 +148,7 @@ export const A2UI_BUSINESS_COMPONENTS = [
 ] as const;
 export type A2UIBusinessComponentName = (typeof A2UI_BUSINESS_COMPONENTS)[number];
 
-/** 全部 16 张需随 hitl_approvals 同步终态与 canDecide 的业务审批卡（SSE reducer 与快照回放唯一真源） */
+/** 全部 17 张需随 hitl_approvals 同步终态与 canDecide 的业务审批卡（SSE reducer 与快照回放唯一真源） */
 export const HITL_CONVERGEABLE_CARD_COMPONENTS: ReadonlySet<string> = new Set<A2UIBusinessComponentName>([
   'hitl_approval',
   'temp_hire_confirm',
@@ -156,6 +156,7 @@ export const HITL_CONVERGEABLE_CARD_COMPONENTS: ReadonlySet<string> = new Set<A2
   'system_op_confirm',
   'business_profile_update',
   'routine_config_confirm',
+  'desktop_execution',
   'geo_anchor_sync_card',
   'geo_publish_approval_card',
   'geo_multi_syndicate',
@@ -194,8 +195,27 @@ export const A2UI_FORBIDDEN_ACTION_DOMAINS = [
   'tenant',
 ] as const;
 
-const A2UI_FORBIDDEN_ACTION_DOMAIN_RE =
-  /^(billing|order|credit|publish|outbound|kyb|team|tenant)(?:[.:/_-]|$)/;
+const A2UI_FORBIDDEN_ACTION_DOMAIN_SET = new Set<string>(A2UI_FORBIDDEN_ACTION_DOMAINS);
+
+/** 拦截以高危写域起头（含驼峰边界 publishNow / billingCharge）或经通用执行动词前缀（do_publish / exec_billing / auto.credit）伪装的动作，同时放行合法业务域续聊（如 viral.request_publish） */
+const GENERIC_ACTION_VERB_PREFIXES = new Set(['do', 'exec', 'run', 'auto', 'trigger', 'force', 'direct']);
+
+function matchForbiddenActionDomain(rawActionName: string): string | null {
+  const tokens = rawActionName
+    .trim()
+    .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
+    .toLowerCase()
+    .split(/[.:/_-\s]+/)
+    .filter(Boolean);
+  if (tokens.length === 0) return null;
+  if (A2UI_FORBIDDEN_ACTION_DOMAIN_SET.has(tokens[0]!)) {
+    return tokens[0]!;
+  }
+  if (tokens.length >= 2 && GENERIC_ACTION_VERB_PREFIXES.has(tokens[0]!) && A2UI_FORBIDDEN_ACTION_DOMAIN_SET.has(tokens[1]!)) {
+    return tokens[1]!;
+  }
+  return null;
+}
 
 const A2UI_INJECTION_ACTION_RE = /^(?:javascript:|https?:\/\/|fetch:|eval:|exec:|data:text\/html)/i;
 
@@ -204,9 +224,12 @@ const FORBIDDEN_PRIVILEGE_KEYS = new Set([
   'amount',
   'amountmicros',
   'credits',
+  'creditpoints',
   'role',
   'hitllevel',
   'compliancepassed',
+  'candecide',
+  'resolvedstate',
 ]);
 
 const PURPLE_VALUE_RE = /\b(?:purple|violet|indigo|fuchsia|pink)\b/i;
@@ -844,9 +867,10 @@ export function exportBasicCatalogManifest(): {
   };
 }
 
-/** 递归检查 payload（含 formValues 及嵌套对象/数组，带深度上限防恶意深层载荷） */
+/** 递归检查 payload（含 formValues 及嵌套对象/数组，超深度 Fail-Closed 拦截防深层绕过） */
 function findForbiddenPrivilegeKey(value: unknown, depth = 0): string | null {
-  if (!value || typeof value !== 'object' || depth > 8) return null;
+  if (!value || typeof value !== 'object') return null;
+  if (depth > 8) return '__max_depth_exceeded__';
   if (Array.isArray(value)) {
     for (const item of value) {
       const hit = findForbiddenPrivilegeKey(item, depth + 1);
@@ -855,7 +879,8 @@ function findForbiddenPrivilegeKey(value: unknown, depth = 0): string | null {
     return null;
   }
   for (const [key, nested] of Object.entries(value as Record<string, unknown>)) {
-    if (FORBIDDEN_PRIVILEGE_KEYS.has(key.toLowerCase())) return key;
+    const normalizedKey = key.toLowerCase().replace(/[_-]/g, '');
+    if (FORBIDDEN_PRIVILEGE_KEYS.has(normalizedKey)) return key;
     const hit = findForbiddenPrivilegeKey(nested, depth + 1);
     if (hit) return hit;
   }
@@ -869,15 +894,16 @@ export type A2UIActionGuardResult =
 
 /** 统一动作安全护栏（服务端流式下发前 & 客户端回传后双端校验） */
 export function evaluateA2UIActionGuard(actionName: string, payload?: unknown): A2UIActionGuardResult {
-  const normalized = actionName.trim().toLowerCase();
+  const trimmed = actionName.trim();
+  const normalized = trimmed.toLowerCase();
   if (!normalized || A2UI_INJECTION_ACTION_RE.test(normalized)) {
     return { decision: 'BLOCK_INJECTION', reason: '禁止声明脚本、外链跳转或原始 HTTP 请求' };
   }
-  const domainMatch = A2UI_FORBIDDEN_ACTION_DOMAIN_RE.exec(normalized);
-  if (domainMatch) {
+  const matchedDomain = matchForbiddenActionDomain(trimmed);
+  if (matchedDomain) {
     return {
       decision: 'ESCALATE_TO_TRACK_A',
-      domain: domainMatch[1]!,
+      domain: matchedDomain,
       reason: '高危写操作禁止在液态 UI 直接执行，必须升轨至服务端强事务卡并走 HITL 审批',
     };
   }
@@ -888,9 +914,10 @@ export function evaluateA2UIActionGuard(actionName: string, payload?: unknown): 
   return { decision: 'ALLOW_LOCAL_OR_AGENT' };
 }
 
-/** 递归扫描字符串值，阻断 HTML/JS 注入与紫粉色值 */
+/** 递归扫描字符串值，阻断 HTML/JS 注入与紫粉色值（超深度 Fail-Closed 拦截） */
 function scanUnsafeProps(value: unknown, depth = 0): string | null {
-  if (depth > 8 || value === null || value === undefined) return null;
+  if (value === null || value === undefined) return null;
+  if (depth > 8) return '检测到超深层嵌套属性，超出安全扫描深度上限';
   if (typeof value === 'string') {
     if (HTML_JS_INJECTION_RE.test(value)) return '检测到禁用 HTML/JS 注入载荷';
     if (PURPLE_VALUE_RE.test(value)) return '检测到禁用紫粉系色值，违反零紫色视觉红线';

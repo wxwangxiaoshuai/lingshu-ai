@@ -75,6 +75,8 @@ function extractSurfaceId(frame: unknown): string | null {
   return typeof sid === 'string' && sid ? sid : null;
 }
 
+const FORBIDDEN_POINTER_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
 function applyPointerValue(
   target: Record<string, unknown>,
   pointer: string,
@@ -89,11 +91,14 @@ function applyPointerValue(
     .replace(/^\//, '')
     .split('/')
     .map((s) => s.replace(/~1/g, '/').replace(/~0/g, '~'));
+  if (segs.some((seg) => FORBIDDEN_POINTER_KEYS.has(seg))) {
+    return target;
+  }
   const root: Record<string, unknown> = { ...target };
   let cur: Record<string, unknown> = root;
   for (let i = 0; i < segs.length - 1; i += 1) {
     const key = segs[i]!;
-    const next = cur[key];
+    const next = Object.prototype.hasOwnProperty.call(cur, key) ? cur[key] : undefined;
     const cloned = next && typeof next === 'object' && !Array.isArray(next) ? { ...(next as Record<string, unknown>) } : {};
     cur[key] = cloned;
     cur = cloned;
@@ -195,7 +200,12 @@ function BusinessCardHost({
     );
   }
   return (
-    <>
+    <LiquidActionProvider
+      adapter={adapter}
+      surfaceId={surface.surfaceId}
+      catalogId={surface.catalogId}
+      allowedActionKinds={spec.allowedActionKinds}
+    >
       {spec.render({
         surfaceId: surface.surfaceId,
         component,
@@ -212,7 +222,7 @@ function BusinessCardHost({
         collapsedInviteReceipt: adapter.collapsedInviteReceipt,
         collapseProcessCards: adapter.collapseProcessCards,
       })}
-    </>
+    </LiquidActionProvider>
   );
 }
 
@@ -223,6 +233,8 @@ export interface A2UISurfaceRendererProps {
   readonly frames: readonly A2UIV1Message[];
   readonly adapter: LiquidActionHostAdapter;
   readonly allowBusinessFromServer?: boolean;
+  /** 是否仍处于流式输出态；非流式态下未收到组件的画布不再永久停留在骨架加载态 */
+  readonly isStreaming?: boolean;
   readonly className?: string;
 }
 
@@ -231,6 +243,7 @@ export function A2UISurfaceRenderer({
   frames,
   adapter,
   allowBusinessFromServer = true,
+  isStreaming = false,
   citationText,
   className,
 }: A2UISurfaceRendererProps) {
@@ -250,12 +263,12 @@ export function A2UISurfaceRenderer({
 
         const rootId = surface.rootComponentId;
         if (!rootId || surface.components.size === 0) {
-          return <LiquidSurfaceFrame key={surface.surfaceId} state="skeleton" />;
+          return isStreaming ? <LiquidSurfaceFrame key={surface.surfaceId} state="skeleton" /> : null;
         }
 
         const rootNode = surface.components.get(rootId);
         if (!rootNode) {
-          return <LiquidSurfaceFrame key={surface.surfaceId} state="skeleton" />;
+          return isStreaming ? <LiquidSurfaceFrame key={surface.surfaceId} state="skeleton" /> : null;
         }
 
         const registeredBusiness = getRegisteredA2UIBusinessCard(rootNode.component);

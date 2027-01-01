@@ -143,8 +143,14 @@ export function createSysWecomPack(deps: SysWecomPackDeps): SystemCapabilityPack
     description: '创建企微好友活码或微信客服入口并自动同步归因规则（客户群活码请使用 sys_wecom_create_group_join_way）',
     parameters: CreateStandardScrmChannelEntryBodySchema,
     requiredPermission: 'connector.manage',
+    isWriteExternal: true,
+    recoveryPolicy: 'MANUAL_RECONCILE',
     hitlLevel: 'L2_INLINE_CONFIRM',
-    async beforeHitlGuard(ctx) {
+    async beforeHitlGuard(ctx, rawArgs) {
+      const parsed = CreateStandardScrmChannelEntryBodySchema.parse(rawArgs);
+      if (ctx.role !== 'tenant_owner' && parsed.storeId && ctx.storeId && parsed.storeId !== ctx.storeId) {
+        throw AppError.forbidden('当前角色无权跨门店创建其他门店的企微活码入口。');
+      }
       const active = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
         wecomConnectionRepository.findActiveByTenant(tx, ctx.tenantId),
       );
@@ -228,6 +234,8 @@ export function createSysWecomPack(deps: SysWecomPackDeps): SystemCapabilityPack
       reasonSummary: z.string().trim().max(120).optional(),
     }),
     requiredPermission: 'lead.follow',
+    isWriteExternal: true,
+    recoveryPolicy: 'MANUAL_RECONCILE',
     hitlLevel: 'L2_INLINE_CONFIRM',
     async beforeHitlGuard(ctx, rawArgs) {
       const args = rawArgs as { sessionId: WecomSessionId };

@@ -91,7 +91,12 @@ export function createAgentCircuitBreaker(redis: Redis): AgentCircuitBreaker {
         RedisKeys.agentCircuitBreakerPreset(agentCode),
       );
       if (tenantRaw) {
-        const state = JSON.parse(tenantRaw) as Partial<CircuitBreakerState>;
+        let state: Partial<CircuitBreakerState> = {};
+        try {
+          state = JSON.parse(tenantRaw) as Partial<CircuitBreakerState>;
+        } catch {
+          // 运维手工写入非 JSON 值时按熔断开启兜底，绝不退化为 500 SyntaxError
+        }
         throw AppError.of({
           code: 'AGENT_CIRCUIT_OPEN',
           httpStatus: 503,
@@ -100,7 +105,12 @@ export function createAgentCircuitBreaker(redis: Redis): AgentCircuitBreaker {
         });
       }
       if (presetRaw) {
-        const state = JSON.parse(presetRaw) as Partial<CircuitBreakerState>;
+        let state: Partial<CircuitBreakerState> = {};
+        try {
+          state = JSON.parse(presetRaw) as Partial<CircuitBreakerState>;
+        } catch {
+          // 同上，非 JSON 兜底按熔断开启处理
+        }
         throw AppError.of({
           code: 'AGENT_CIRCUIT_OPEN',
           httpStatus: 503,

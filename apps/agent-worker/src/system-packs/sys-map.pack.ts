@@ -15,7 +15,7 @@ import type {
   createMapPoiRadarService,
 } from '@lingshu/core-domains/map-radar';
 import { agentTurnRepository, withTenantTransaction, type LingShuDb } from '@lingshu/db';
-import type { SystemCapabilityPack, ToolSpec } from '@lingshu/agent-runtime';
+import type { SystemCapabilityPack, ToolA2uiResultMarker, ToolSpec } from '@lingshu/agent-runtime';
 import type { WebSearchProviderPort } from '../infra/web-search/index.js';
 
 export interface SysMapPackDeps {
@@ -121,11 +121,13 @@ export function createSysMapPack(deps: SysMapPackDeps): SystemCapabilityPack {
         };
       }
       return {
-        ok: true,
-        batchId: res.batchId,
-        summary: `已在「${res.cardProps.districtLabel}」周边找到 ${res.cardProps.totalCount} 家潜在客户（已过滤强连锁 ${res.cardProps.stats.chainFiltered} 家、线索池老客 ${res.cardProps.stats.existingFiltered} 家）。`,
+        data: {
+          ok: true,
+          batchId: res.batchId,
+          summary: `已在「${res.cardProps.districtLabel}」周边找到 ${res.cardProps.totalCount} 家潜在客户（已过滤强连锁 ${res.cardProps.stats.chainFiltered} 家、线索池老客 ${res.cardProps.stats.existingFiltered} 家）。`,
+        },
         __a2uiSurfaces: [buildMapLeadRadarCardSurface(res.cardProps)],
-      };
+      } satisfies ToolA2uiResultMarker;
     },
   };
 
@@ -137,6 +139,9 @@ export function createSysMapPack(deps: SysMapPackDeps): SystemCapabilityPack {
     hitlLevel: 'L1_AUTO',
     minPlanCode: 'LITE',
     requiredPermission: 'content.generate',
+    // 底层触发付费博查联网搜索：纳入 ToolPlane 逾额预检、计费结算与单轮频控
+    meterKey: 'tool.web_search.bocha',
+    maxCallsPerTurn: 3,
     async execute(ctx, args) {
       if (!deps.prospectService) {
         return { ok: false, error: '地图找客服务未装配' };
@@ -212,14 +217,16 @@ export function createSysMapPack(deps: SysMapPackDeps): SystemCapabilityPack {
         };
       }
       return {
-        ok: true,
-        snapshotId: res.snapshot.id,
-        healthScore: res.snapshot.healthScore,
-        expandedTo5km: res.snapshot.expandedTo5km,
-        enhancementStatus: res.snapshot.enhancementStatus,
-        summary: `已完成「${res.cardProps.storeName}」POI 体检（健康分 ${res.snapshot.healthScore} 分）与周边 ${res.snapshot.actualRadiusMeters / 1000}km 竞品雷达诊断。`,
+        data: {
+          ok: true,
+          snapshotId: res.snapshot.id,
+          healthScore: res.snapshot.healthScore,
+          expandedTo5km: res.snapshot.expandedTo5km,
+          enhancementStatus: res.snapshot.enhancementStatus,
+          summary: `已完成「${res.cardProps.storeName}」POI 体检（健康分 ${res.snapshot.healthScore} 分）与周边 ${res.snapshot.actualRadiusMeters / 1000}km 竞品雷达诊断。`,
+        },
         __a2uiSurfaces: [buildMapPoiCompetitorRadarCardSurface(res.cardProps)],
-      };
+      } satisfies ToolA2uiResultMarker;
     },
   };
 

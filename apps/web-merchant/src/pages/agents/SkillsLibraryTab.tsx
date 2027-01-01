@@ -167,7 +167,9 @@ export function SkillsLibraryTab({
         });
         const firstConnectableMissing = reqRefs
           .map((ref) => connectorByRef.get(ref))
-          .find((c): c is ConnectorDto => Boolean(c && canUserConnectConnector(c, canManageConnectors)));
+          .find((c): c is ConnectorDto =>
+            Boolean(c && !isConnectorReady(c) && canUserConnectConnector(c, canManageConnectors)),
+          );
         const isTenantSkill = skill.scope === 'TENANT';
         const memo = reqRefs.length === 0 ? '无需连接器' : `${named.join('、')} · ${missing ? '缺连接器' : '已连接'}`;
         return (

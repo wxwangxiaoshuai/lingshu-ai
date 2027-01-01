@@ -10,6 +10,8 @@ import { validateA2UIMessage } from './a2ui-catalog.js';
 
 const OPEN_TAG = '<a2ui>';
 const CLOSE_TAG = '</a2ui>';
+/** 围栏内 JSONL 单行/未闭合缓冲硬上限（128KB），防止模型输出未闭合超长围栏导致内存无界膨胀 */
+const MAX_JSONL_BUFFER_CHARS = 131_072;
 
 export type MixedStreamChunk =
   | { readonly kind: 'text.delta'; readonly delta: string }
@@ -32,7 +34,7 @@ export interface A2UIMixedStreamParser {
 }
 
 interface SurfaceTracker {
-  componentCount: number;
+  componentIds: Set<string>;
   catalogId: A2UICatalogId;
 }
 
@@ -77,9 +79,10 @@ function parseAndGuardJsonlLine(
 
   const surfaceId = extractSurfaceId(parsedJson);
   const tracker = surfaceId ? surfaceState.get(surfaceId) : undefined;
+  const existingCount = tracker?.componentIds.size ?? 0;
   const result = validateA2UIMessage(parsedJson, {
     allowServerBusinessCatalog: opts.allowServerBusinessCatalog,
-    existingComponentCount: tracker?.componentCount ?? 0,
+    existingComponentCount: existingCount,
     catalogId: tracker?.catalogId,
   });
 
@@ -96,13 +99,17 @@ function parseAndGuardJsonlLine(
   const msg = result.message;
   if ('createSurface' in msg) {
     surfaceState.set(msg.createSurface.surfaceId, {
-      componentCount: 0,
+      componentIds: new Set<string>(),
       catalogId: msg.createSurface.catalogId,
     });
   } else if ('updateComponents' in msg) {
     const prev = surfaceState.get(msg.updateComponents.surfaceId);
+    const nextIds = new Set<string>(prev?.componentIds ?? []);
+    for (const comp of msg.updateComponents.components) {
+      nextIds.add(comp.id);
+    }
     surfaceState.set(msg.updateComponents.surfaceId, {
-      componentCount: (prev?.componentCount ?? 0) + msg.updateComponents.components.length,
+      componentIds: nextIds,
       catalogId: prev?.catalogId ?? 'lingshu.basic',
     });
   } else if ('deleteSurface' in msg) {
@@ -155,6 +162,17 @@ export function createA2UIMixedStreamParser(
         mode = 'TEXT';
         continue;
       }
+      // 未闭合围栏超长保护：截断降级并退回 TEXT 模式，防止无换行长文本导致缓冲无界增长
+      if (buffer.length > MAX_JSONL_BUFFER_CHARS) {
+        outputs.push({
+          kind: 'a2ui.degraded',
+          fallbackText: '已自动降级为纯文本摘要（A2UI 围栏内容超长且未闭合）',
+          reason: 'A2UI_JSONL_BUFFER_OVERFLOW',
+        });
+        buffer = '';
+        mode = 'TEXT';
+        continue;
+      }
       break;
     }
     return outputs;
@@ -162,13 +180,16 @@ export function createA2UIMixedStreamParser(
 
   function flush(): MixedStreamChunk[] {
     const outputs: MixedStreamChunk[] = [];
-    if (buffer.length === 0) return outputs;
-    if (mode === 'TEXT') {
-      outputs.push({ kind: 'text.delta', delta: buffer });
-    } else if (buffer.trim()) {
-      outputs.push(parseAndGuardJsonlLine(buffer.trim(), surfaceState, opts));
+    if (buffer.length > 0) {
+      if (mode === 'TEXT') {
+        outputs.push({ kind: 'text.delta', delta: buffer });
+      } else if (buffer.trim()) {
+        outputs.push(parseAndGuardJsonlLine(buffer.trim(), surfaceState, opts));
+      }
     }
     buffer = '';
+    // 每步 flush 必须重置为 TEXT 模式，防止前一步未闭合的 <a2ui> 毒化后续步骤的自然语言输出
+    mode = 'TEXT';
     return outputs;
   }
 

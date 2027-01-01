@@ -456,9 +456,9 @@ export function createCoreToolPlane(deps: ToolPlaneDeps) {
       };
     } catch (err) {
       if (qualificationFailed) throw err;
-      await verify();
       const runtimeAuthErr = extractRuntimeAuthError(err);
       const confirmedFailure = runtimeAuthErr || (err instanceof AppError && err.code === 'CONNECTOR_TOOL_FAILED');
+      // 必须先尽力幂等释放本轮创建的积分预冻结，再做租约校验，防止工具超时期间失权导致 Hold 泄漏卡冻
       if (spec.connectorId && spec.isWriteExternal && activeHoldId && deps.toolBillingGate?.claimWriteDispatch) {
         if (confirmedFailure) {
           await deps.toolBillingGate.releaseConfirmedFailure?.(
@@ -482,6 +482,7 @@ export function createCoreToolPlane(deps: ToolPlaneDeps) {
             );
           });
       }
+      await verify();
 
       if (
         runtimeAuthErr &&
@@ -935,16 +936,46 @@ export function createCoreToolPlane(deps: ToolPlaneDeps) {
         return failOutcome(startedAt, 'TOOL_NOT_FOUND', `未注册的工具：${input.toolName}`, false);
       }
       try {
-        // ① 审批后复核付费工具余额，防止审批等待期间余额变动穿仓
-        if (spec.meterKey && input.ctx.tenantId !== PLATFORM_TENANT_ID && deps.toolBillingGate) {
-          const pre = await deps.toolBillingGate.preCheckQuota({
-            ctx: input.ctx,
-            meterKey: spec.meterKey,
-            toolDisplayName: spec.displayName ?? spec.name,
-            remainingRunCredits: input.remainingRunCredits ?? Number.MAX_SAFE_INTEGER,
-          });
-          if (!pre.allowed) {
-            return buildQuotaBlockedOutcome(startedAt, pre);
+        const validated = validateToolArgs(spec, input.args);
+        if (!validated.ok) {
+          return failOutcome(startedAt, 'TOOL_VALIDATION_FAILED', `审批后工具参数校验失败：${validated.message}`, false);
+        }
+        // ① 审批后复核付费工具余额（同时覆盖静态 meterKey 与动态 resolveDynamicQuotaEstimate），防止审批等待期间穿仓
+        if (input.ctx.tenantId !== PLATFORM_TENANT_ID) {
+          if (spec.resolveDynamicQuotaEstimate) {
+            const dyn = await spec.resolveDynamicQuotaEstimate(input.ctx, validated.data);
+            if (!dyn.available) {
+              return failOutcome(
+                startedAt,
+                'TOOL_SERVICE_UNAVAILABLE',
+                dyn.unavailableReason ?? '当前生成服务暂不可用，请稍后重试',
+                false,
+              );
+            }
+            if (dyn.quotaBlocked) {
+              return buildQuotaBlockedOutcome(startedAt, dyn.quotaBlocked);
+            }
+            if (
+              dyn.estimatedPoints !== undefined &&
+              input.remainingRunCredits !== undefined &&
+              dyn.estimatedPoints > input.remainingRunCredits
+            ) {
+              return buildQuotaBlockedOutcome(startedAt, {
+                requiredPoints: dyn.estimatedPoints,
+                availablePoints: input.remainingRunCredits,
+                message: `单轮预算不足（预计需 ${dyn.estimatedPoints} 点，本轮剩余 ${input.remainingRunCredits} 点）`,
+              });
+            }
+          } else if (spec.meterKey && deps.toolBillingGate) {
+            const pre = await deps.toolBillingGate.preCheckQuota({
+              ctx: input.ctx,
+              meterKey: spec.meterKey,
+              toolDisplayName: spec.displayName ?? spec.name,
+              remainingRunCredits: input.remainingRunCredits ?? Number.MAX_SAFE_INTEGER,
+            });
+            if (!pre.allowed) {
+              return buildQuotaBlockedOutcome(startedAt, pre);
+            }
           }
         }
         if (spec.requiredPermission) {
@@ -953,22 +984,29 @@ export function createCoreToolPlane(deps: ToolPlaneDeps) {
         if (spec.allowedRoles && spec.allowedRoles.length > 0 && !spec.allowedRoles.includes(input.ctx.role)) {
           throw AppError.forbidden('当前账号角色无权执行该操作');
         }
-        const validated = validateToolArgs(spec, input.args);
-        if (!validated.ok) {
-          return failOutcome(startedAt, 'TOOL_VALIDATION_FAILED', `审批后工具参数校验失败：${validated.message}`, false);
+        if (spec.complianceCheckInput && deps.inputComplianceChecker) {
+          const blocked = await deps.inputComplianceChecker.checkInputBlocked(
+            input.ctx,
+            JSON.stringify(validated.data),
+          );
+          if (blocked) {
+            return failOutcome(startedAt, 'COMPLIANCE_BLOCKED', '审批后工具入参触发内容合规拦截', false);
+          }
         }
         if (spec.beforeHitlGuard) {
           await spec.beforeHitlGuard(input.ctx, validated.data);
         }
         const toolCallId = input.toolCallId ?? `approved_${Date.now()}`;
-        // ⑤ 审批等待期间 OAuth Token 可能失效，重新检查凭证就绪态
-        if (spec.connectorId && deps.toolAuthGate && input.sessionId && input.runId) {
+        // ⑤ 审批等待期间 OAuth Token 可能失效，重新检查凭证就绪态（同时覆盖静态与动态连接器）
+        const effectiveConnectorId = spec.connectorId ?? spec.resolveDynamicConnectorId?.(validated.data);
+        if (effectiveConnectorId && deps.toolAuthGate && input.sessionId && input.runId) {
           const authRes = await deps.toolAuthGate.ensureCredentialReady({
             ctx: input.ctx,
             sessionId: input.sessionId,
             runId: input.runId,
+            turnId: input.turnId,
             agentCode: input.agentCode ?? 'orchestrator',
-            connectorId: spec.connectorId,
+            connectorId: effectiveConnectorId,
             toolCallId,
             toolName: spec.name,
             rawToolName: spec.rawToolName ?? spec.name,

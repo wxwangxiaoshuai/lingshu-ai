@@ -93,8 +93,10 @@ export function createSysGeoPack(deps: SysGeoPackDeps): SystemCapabilityPack {
       const names=new Map(terms.map(t=>[t.id,t.keyword]));
       const lostKeywords=data.lostKeywords.map(item=>({probeResultId:item.probeResultId,keyword:names.get(item.keywordId)??'已归档搜索词'}));
       return {
-        summary:data.validCount?`首诊完成，当前品牌提及率 ${data.mentionRatePct}%`:'名片草稿已准备好，云端未取得有效结果，请稍后重试。',
-        data,
+        data: {
+          ...data,
+          summary:data.validCount?`首诊完成，当前品牌提及率 ${data.mentionRatePct}%`:'名片草稿已准备好，云端未取得有效结果，请稍后重试。',
+        },
         __a2uiSurfaces:[buildGeoDiagnosisCardSurface({diagnosisId:data.diagnosisId,probeMode:data.probeMode,mentionRatePct:data.mentionRatePct,validCount:data.validCount,lostKeywords,previewAnchorPageId:data.previewAnchorPageId,upgradeHint:data.upgradeHint})],
       };
     },

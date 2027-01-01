@@ -138,8 +138,8 @@ describe('invite-redaction 与 12 卡协议二次校验', () => {
     expect(/1[3-9]\d{9}/.test(masked)).toBe(false);
   });
 
-  it('14 张审批卡收敛终态（含异构字符串与对象型）均通过严格 A2UI v1.0 校验', () => {
-    expect(HITL_CONVERGEABLE_CARD_COMPONENTS.size).toBe(14);
+  it('17 张审批卡收敛终态（含异构字符串、对象型与 desktop_execution）均通过严格 A2UI v1.0 校验', () => {
+    expect(HITL_CONVERGEABLE_CARD_COMPONENTS.size).toBe(17);
     const resolved: HitlApprovalResolvedState = {
       status: 'REJECTED',
       decidedByName: '王老板',
@@ -509,6 +509,79 @@ describe('invite-redaction 与 12 卡协议二次校验', () => {
                 cannotDecideReason: '无权审批',
                 complianceSummary: '已通过合规检查',
                 resolvedState: formatConvergedResolvedState('wecom_moments_confirm', resolved),
+              },
+            },
+          ],
+        },
+      },
+      {
+        version: '1.0',
+        updateComponents: {
+          surfaceId: 'sfc_test_15' as SurfaceId,
+          components: [
+            {
+              id: 'c15',
+              component: 'wecom_group_code_confirm',
+              props: {
+                approvalId: 'hitl_15',
+                canDecide: false,
+                cannotDecideReason: '无权审批',
+                resolvedState: formatConvergedResolvedState('wecom_group_code_confirm', resolved),
+                name: '门店福利群活码',
+                storeId: IdFactory.store(),
+                storeName: '总店',
+                sourceChannel: 'STORE_POSTER',
+                groupChatIds: ['wr_chat_1'],
+                groupNames: ['老客福利群 1 群'],
+                autoCreateRoom: true,
+              },
+            },
+          ],
+        },
+      },
+      {
+        version: '1.0',
+        updateComponents: {
+          surfaceId: 'sfc_test_16' as SurfaceId,
+          components: [
+            {
+              id: 'c16',
+              component: 'wecom_group_broadcast_confirm',
+              props: {
+                broadcastId: IdFactory.wecomGroupBroadcast(),
+                approvalId: 'hitl_16',
+                canDecide: false,
+                cannotDecideReason: '无权审批',
+                resolvedState: formatConvergedResolvedState('wecom_group_broadcast_confirm', resolved),
+                title: '周末会员福利群发',
+                contentText: '本周六到店享免费体验。',
+                targetGroupCount: 2,
+                targetGroupNames: ['老客福利群 1 群', '老客福利群 2 群'],
+                ownerCount: 1,
+                quotaRemainingAfter: 18,
+              },
+            },
+          ],
+        },
+      },
+      {
+        version: '1.0',
+        updateComponents: {
+          surfaceId: 'sfc_test_17' as SurfaceId,
+          components: [
+            {
+              id: 'c17',
+              component: 'desktop_execution',
+              props: {
+                approvalId: 'hitl_17',
+                lifecycle: 'CANCELLED',
+                actionCode: 'zhihu.article',
+                taskTitle: '知乎专业问答稿件发布',
+                deviceName: '门店前台 Mac',
+                slotLabel: '知乎官方号',
+                canDecide: false,
+                cannotDecideReason: '无权审批',
+                resolvedState: formatConvergedResolvedState('desktop_execution', resolved),
               },
             },
           ],

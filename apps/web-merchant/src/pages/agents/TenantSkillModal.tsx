@@ -62,6 +62,7 @@ export function TenantSkillModal({
   const [selectedSlugs, setSelectedSlugs] = useState<readonly string[]>([]);
   const [assignedAgentCodes, setAssignedAgentCodes] = useState<readonly string[]>([]);
   const [pinnedAgentCodes, setPinnedAgentCodes] = useState<readonly string[]>([]);
+  const [enabled, setEnabled] = useState(true);
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -90,6 +91,7 @@ export function TenantSkillModal({
       setSelectedSlugs(editingSkill.requiredConnectors ?? []);
       setAssignedAgentCodes(editingSkill.assignedAgentCodes ?? []);
       setPinnedAgentCodes(editingSkill.pinnedAgentCodes ?? []);
+      setEnabled(editingSkill.enabled);
     } else {
       setTitle('');
       setCategory('general');
@@ -98,6 +100,7 @@ export function TenantSkillModal({
       setSelectedSlugs([]);
       setAssignedAgentCodes([]);
       setPinnedAgentCodes([]);
+      setEnabled(true);
     }
   }, [open, editingSkill]);
 
@@ -153,8 +156,9 @@ export function TenantSkillModal({
           sampleOutputTitle: sampleOutputTitle.trim() || null,
           sampleOutputContent: sampleOutputContent.trim() || null,
           requiredConnectors: selectedSlugs,
-          assignedAgentCodes,
-          pinnedAgentCodes,
+          enabled,
+          // 停用态技能严禁下发员工绑定字段，避免命中后端停用绑定校验导致无法保存
+          ...(enabled ? { assignedAgentCodes, pinnedAgentCodes } : {}),
         });
         toast.success('技能已更新');
       } else {
@@ -170,9 +174,8 @@ export function TenantSkillModal({
           sampleOutputTitle: sampleOutputTitle.trim() || null,
           sampleOutputContent: sampleOutputContent.trim() || null,
           requiredConnectors: selectedSlugs,
-          assignedAgentCodes,
-          pinnedAgentCodes,
-          enabled: true,
+          ...(enabled ? { assignedAgentCodes, pinnedAgentCodes } : {}),
+          enabled,
         });
         toast.success('门店自建技能已创建');
       }
@@ -356,6 +359,17 @@ export function TenantSkillModal({
             )
           }
         </FormField>
+        {editingSkill ? (
+          <FormField label="启用状态" description="停用后不会对数字员工生效；重新启用后可恢复使用与分配。">
+            {() => (
+              <Checkbox
+                checked={enabled}
+                onCheckedChange={(v) => setEnabled(Boolean(v))}
+                label={enabled ? '已启用（对已分配数字员工生效）' : '已停用（仅保留配置，不参与对话）'}
+              />
+            )}
+          </FormField>
+        ) : null}
       </div>
     </Modal>
   );

@@ -9,7 +9,9 @@ import { StatusBadge } from '../tag.js';
 import { cn } from '../utils/cn.js';
 import { LiquidActionButton } from './liquid-action-button.js';
 
-/** RFC 6901 JSON Pointer 解析器 */
+const FORBIDDEN_POINTER_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+/** RFC 6901 JSON Pointer 解析器（防御原型链属性读取） */
 export function resolveJsonPointer(dataModel: Record<string, unknown>, pointer: string): unknown {
   if (!pointer || pointer === '/') return dataModel;
   const segments = pointer
@@ -18,7 +20,9 @@ export function resolveJsonPointer(dataModel: Record<string, unknown>, pointer: 
     .map((s) => s.replace(/~1/g, '/').replace(/~0/g, '~'));
   let cur: unknown = dataModel;
   for (const seg of segments) {
+    if (FORBIDDEN_POINTER_KEYS.has(seg)) return undefined;
     if (cur === null || cur === undefined || typeof cur !== 'object') return undefined;
+    if (!Object.prototype.hasOwnProperty.call(cur, seg)) return undefined;
     cur = (cur as Record<string, unknown>)[seg];
   }
   return cur;

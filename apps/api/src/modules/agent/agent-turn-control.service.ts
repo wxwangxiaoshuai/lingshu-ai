@@ -410,7 +410,28 @@ export function createAgentTurnControlService(deps: AgentTurnControlServiceDeps)
                 now,
               });
             } else if (childTurn && childTurn.status === 'RUNNING') {
-              await agentTurnRepository.markCancelling(tx, ctx.tenantId, childTurnId, now);
+              const childActiveHands = await agentLedgerRepository.listActiveHandsByTurn(tx, ctx.tenantId, childTurnId);
+              if (childActiveHands.length > 0) {
+                const verifyDeadline = new Date(now.getTime() + WAIT_DEFAULT_DEADLINE_MS.CANCEL_VERIFY_TIMEOUT_MS);
+                await agentTurnRepository.markCancelling(tx, ctx.tenantId, childTurnId, now);
+                await agentLedgerRepository.tightenHandsDeadlinesForCancel(
+                  tx,
+                  ctx.tenantId,
+                  childTurnId,
+                  verifyDeadline,
+                  now,
+                );
+              } else {
+                // 无在途 Hands 账本的 RUNNING 子 Turn 直接收口为 CANCELLED 并清 activeTurn，防止租约失效后永久卡死 CANCELLING
+                await agentTurnRepository.markCancelled(tx, ctx.tenantId, childTurnId, now);
+                await agentThreadRepository.updateActiveTurn(tx, ctx.tenantId, childTurn.threadId as AgentThreadId, null);
+                await agentLedgerRepository.applyMutation(tx, ctx.tenantId, {
+                  entryId: dlg.id as AgentLedgerEntryId,
+                  status: 'CANCELLED',
+                  resultJson: { reason: reason ?? 'PARENT_CANCELLED', cancelledAt: now.toISOString() },
+                  now,
+                });
+              }
               cascadedChildTurnIds.push(childTurnId);
             }
           }
@@ -464,6 +485,8 @@ export function createAgentTurnControlService(deps: AgentTurnControlServiceDeps)
         );
         const holdsToRelease = await agentLedgerRepository.cancelWaitingByTurnId(tx, ctx.tenantId, turnId, now);
         await agentTurnRepository.markCancelled(tx, ctx.tenantId, turnId, now);
+        // 同步清空 thread.active_turn_id，防止后续 retryFailedTurn 永久报 409 THREAD_BUSY
+        await agentThreadRepository.updateActiveTurn(tx, ctx.tenantId, threadId, null);
         const lastSeq = await appendTurnStateInTx(tx, ctx, sessionId, threadId, turnId, {
           turnId,
           threadId,

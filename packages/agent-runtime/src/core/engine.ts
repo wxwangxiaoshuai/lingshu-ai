@@ -354,7 +354,25 @@ export function createAgentRuntimeEngine(deps: AgentRuntimeEngineDeps) {
       } else {
         if (preRecovered && preRecovered.loopMessages.length > 0) {
           const systemPrefix = pluginCtx.loopMessages.filter((m) => m.role === 'system');
-          pluginCtx.loopMessages = [...systemPrefix, ...preRecovered.loopMessages];
+          // 保留本轮 prepareRunContext 拼装在末尾 user 消息上的 Layer 5 动态尾注、预载技能正文与多模态 nativeParts
+          const preparedLastUser = [...pluginCtx.loopMessages].reverse().find((m) => m.role === 'user');
+          const mergedRecovered = [...preRecovered.loopMessages];
+          if (preparedLastUser) {
+            let lastUserIdx = -1;
+            for (let i = mergedRecovered.length - 1; i >= 0; i -= 1) {
+              if (mergedRecovered[i]?.role === 'user') {
+                lastUserIdx = i;
+                break;
+              }
+            }
+            if (lastUserIdx >= 0) {
+              mergedRecovered[lastUserIdx] = {
+                ...mergedRecovered[lastUserIdx]!,
+                content: preparedLastUser.content,
+              };
+            }
+          }
+          pluginCtx.loopMessages = [...systemPrefix, ...mergedRecovered];
         }
         const loopRes = await executeAgentStepLoop({
           pluginCtx,

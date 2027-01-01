@@ -1,4 +1,5 @@
 import { monitorTurn } from './turn-heartbeat.js';
+import { settleTerminalTurnSideEffectsInTx } from './turn-settlement.helper.js';
 import { turnLease, guardDurableStore, commitAfterHeartbeat, requireDurableGuardActive } from '@lingshu/agent-runtime';
 import { LeaseError } from '@lingshu/shared';
 import { randomBytes } from 'node:crypto';
@@ -231,6 +232,7 @@ export function createTurnPoller(deps: TurnPollerDeps) {
       }));
     };
     let slotAcquired: Awaited<ReturnType<typeof deps.coordinator.acquireConcurrencySlot>> = null;
+    let activeCtx: TenantContext | null = null;
     const ctrlCh = RedisKeys.agentTurnControlChannel(tenantId, turnId);
     const onControlMsg = (channel: string, msg: string) => {
       if (channel !== ctrlCh) return;
@@ -337,6 +339,7 @@ export function createTurnPoller(deps: TurnPollerDeps) {
         role: liveRole,
         ...(opts['entitlements'] ? { entitlements: opts['entitlements'] as TenantEntitlements } : {}),
       };
+      activeCtx = ctx;
       // 0. P0-3：获取租户 Redis 并发槽；若暂满则延后重新入队，不标 FAILED、不消耗重试次数
       const concLimit =
         ctx.entitlements?.cloudConcurrencyLimit ?? AGENT_KERNEL_INVARIANTS.DEFAULT_CONCURRENCY_FALLBACK;
@@ -549,79 +552,23 @@ export function createTurnPoller(deps: TurnPollerDeps) {
         const isTerminal =
           targetTurnStatus === 'COMPLETED' || targetTurnStatus === 'FAILED' || targetTurnStatus === 'CANCELLED';
         if (isTerminal) {
-          // 1. 父 Turn 终态同事务原子消费 async_inbox（彻底消除 Lost Wakeup，DR-02）
-          const drained = await drainAsyncInboxOnParentTurnFinishInTx(tx, ctx, sessionId, threadId, turnId);
-          if (drained.wakeTurnId) wakeTurnIds.push(drained.wakeTurnId);
-
-          // 2. 若本 Thread 为子员工 Thread，同事务回报父 Thread
-          const threadRow = await agentThreadRepository.findById(tx, tenantId, threadId);
-          if (threadRow?.parentThreadId) {
-            const childRes = await deliverChildOutcomeInTx(tx, ctx, {
-              childThreadId: threadId,
-              childTurnId: turnId,
-              status: targetTurnStatus,
-              summary: res.finalText || (res.errorCode ? `任务异常：${res.errorCode}` : '子任务已结束'),
-            });
-            if (childRes.wakeTurnId) wakeTurnIds.push(childRes.wakeTurnId);
-          }
-
-          // 3. 统一终态钩子（D8：解耦 946 主动托管 + 960/944 跨员工交接回写与 card/state_updated）
-          if (deps.settlementHooks && deps.settlementHooks.length > 0) {
-            const settlementCtx = {
-              tenantId,
-              sessionId,
-              threadId,
-              turnId,
-              runId,
-              targetTurnStatus,
-              finalText: res.finalText,
-              consumedCredits: res.consumedCredits,
-              errorCode: res.errorCode ?? null,
-              executionOptions: opts,
-            };
-            for (const hook of deps.settlementHooks) {
-              const hookNotifs = await hook.onTurnSettledInTx(tx, settlementCtx);
-              if (hookNotifs && hookNotifs.length > 0) {
-                extraNotifications.push(...hookNotifs);
-              }
-            }
-          } else {
-            // 向后兼容未注入 settlementHooks 的单测调用方
-            const handoffRow = await agentHandoffRepository.findByTargetSessionId(tx, tenantId, sessionId);
-            if (handoffRow && (handoffRow.status === 'DISPATCHED' || handoffRow.status === 'ACCEPTED')) {
-              await agentHandoffRepository.transitionStatus(tx, tenantId, {
-                handoffId: handoffRow.id as never,
-                status: targetTurnStatus === 'COMPLETED' ? 'COMPLETED' : 'FAILED',
-                outcomeJson: {
-                  summary: (res.finalText || '').slice(0, 800),
-                  errorCode: res.errorCode ?? undefined,
-                  completedAt: new Date().toISOString(),
-                },
-                completedAt: new Date(),
-              });
-            }
-            const proactiveMeta = opts['proactiveRoutineRun'] as
-              | {
-                  readonly routineId: import('@lingshu/shared').ProactiveRoutineId;
-                  readonly runId: import('@lingshu/shared').ProactiveRoutineRunId;
-                  readonly triggerMode: 'SCHEDULED' | 'MANUAL_TEST';
-                  readonly recipientUserIds: readonly UserId[];
-                }
-              | undefined;
-            if (proactiveMeta && deps.proactiveRoutineExecutor) {
-              await deps.proactiveRoutineExecutor.finalizeCustomRoutineTurnInTx(tx, tenantId, {
-                routineId: proactiveMeta.routineId,
-                runId: proactiveMeta.runId,
-                triggerMode: proactiveMeta.triggerMode,
-                recipientUserIds: proactiveMeta.recipientUserIds,
-                agentRunId: runId,
-                succeeded: targetTurnStatus === 'COMPLETED',
-                finalText: res.finalText,
-                consumedCredits: res.consumedCredits,
-                errorMessage: res.errorCode ?? null,
-              });
-            }
-          }
+          const settled = await settleTerminalTurnSideEffectsInTx(tx, {
+            ctx,
+            tenantId,
+            sessionId,
+            threadId,
+            turnId,
+            runId,
+            targetTurnStatus,
+            finalText: res.finalText,
+            consumedCredits: res.consumedCredits,
+            errorCode: res.errorCode ?? null,
+            executionOptions: opts,
+            settlementHooks: deps.settlementHooks,
+            proactiveRoutineExecutor: deps.proactiveRoutineExecutor,
+          });
+          wakeTurnIds.push(...settled.wakeTurnIds);
+          extraNotifications.push(...settled.extraNotifications);
         }
 
         const activeMeta =
@@ -675,47 +622,78 @@ export function createTurnPoller(deps: TurnPollerDeps) {
         void triggerDrain();
       }
     } catch (err) {
-      if (!slotAcquired || err instanceof LeaseError || abortCtrl.signal.reason === 'LOCK_LOST') return;
+      if (err instanceof LeaseError || abortCtrl.signal.reason === 'LOCK_LOST') return;
+      if (!slotAcquired) {
+        // 槽前准备（如查用户/门店/并发槽 Redis 异常）必须打错误日志并主动退回 QUEUED，严禁静默吞没干等 30s 租约过期
+        deps.logger.error({ err, tenantId, turnId, runId, fencingToken }, 'Turn 并发槽前准备异常，主动退回 QUEUED 等待重试');
+        await withTenantTransaction(deps.db, tenantId, (tx) =>
+          agentTurnRepository.requeueFenced(tx, tenantId, { turnId, fencingToken, retryAfterMs: 1_000 }),
+        ).catch(() => {});
+        return;
+      }
       await slotAcquired.checkpoint('remote');
       deps.logger.error({ err, tenantId, turnId, runId, fencingToken }, 'Turn 执行出现未捕获异常');
-      const failSeq = await fenced(async (tx) => {
+      const failOutcome = await fenced(async (tx) => {
         await agentTurnRepository.transitionStatusFenced(tx, tenantId, {
           turnId,
           fencingToken,
           targetStatus: 'FAILED',
           errorCode: 'SYS_INTERNAL_ERROR',
         });
+        await agentRunRepository.completeRun(tx, tenantId, runId, {
+          status: 'FAILED',
+          turnEndReason: 'INTERNAL_ERROR',
+          errorCode: 'SYS_INTERNAL_ERROR',
+          stepCount: 0,
+          totalDurationMs: Math.max(0, Date.now() - turnStartedAtMs),
+          toolCallCount: 0,
+          toolSuccessCount: 0,
+          toolErrorCount: 0,
+          toolTotalMs: 0,
+          inputTokens: 0,
+          outputTokens: 0,
+          cacheHitTokens: 0,
+          cacheHitRateBps: 0,
+          consumedCredits: 0,
+          wastedCredits: 0,
+          wastedCreditRatioBps: 0,
+        }).catch(() => {});
         await agentThreadRepository.updateActiveTurn(tx, tenantId, threadId, null);
-        // P1-1：CUSTOM_ROUTINE 未捕获异常同样同事务回写 proactive_routine_runs 为 FAILED 并推进连续失败计数，避免永久卡在 RUNNING
-        const proactiveMeta = opts['proactiveRoutineRun'] as
-          | {
-              readonly routineId: import('@lingshu/shared').ProactiveRoutineId;
-              readonly runId: import('@lingshu/shared').ProactiveRoutineRunId;
-              readonly triggerMode: 'SCHEDULED' | 'MANUAL_TEST';
-              readonly recipientUserIds: readonly UserId[];
-            }
-          | undefined;
-        if (proactiveMeta && deps.proactiveRoutineExecutor) {
-          await deps.proactiveRoutineExecutor.finalizeCustomRoutineTurnInTx(tx, tenantId, {
-            routineId: proactiveMeta.routineId,
-            runId: proactiveMeta.runId,
-            triggerMode: proactiveMeta.triggerMode,
-            recipientUserIds: proactiveMeta.recipientUserIds,
-            agentRunId: runId,
-            succeeded: false,
-            finalText: '',
-            consumedCredits: 0,
-            errorMessage: 'SYS_INTERNAL_ERROR',
-          });
-        }
-        return appendTurnStateInTx(tx, tenantId, sessionId, threadId, turnId, runId, {
+
+        const { wakeTurnIds, extraNotifications } = activeCtx
+          ? await settleTerminalTurnSideEffectsInTx(tx, {
+              ctx: activeCtx,
+              tenantId,
+              sessionId,
+              threadId,
+              turnId,
+              runId,
+              targetTurnStatus: 'FAILED',
+              finalText: '',
+              consumedCredits: 0,
+              errorCode: 'SYS_INTERNAL_ERROR',
+              executionOptions: opts,
+              settlementHooks: deps.settlementHooks,
+              proactiveRoutineExecutor: deps.proactiveRoutineExecutor,
+            })
+          : { wakeTurnIds: [] as AgentTurnId[], extraNotifications: [] as TurnSettlementNotification[] };
+        const seq = await appendTurnStateInTx(tx, tenantId, sessionId, threadId, turnId, runId, {
           turnId,
           threadId,
           status: 'FAILED',
           errorCode: 'SYS_INTERNAL_ERROR',
         });
+        return { seq, wakeTurnIds, extraNotifications };
       }).catch(() => null);
-      await notifyCommitted(tenantId, sessionId, failSeq);
+      if (failOutcome) {
+        await notifyCommitted(tenantId, sessionId, failOutcome.seq);
+        for (const notif of failOutcome.extraNotifications) {
+          await notifyCommitted(tenantId, notif.sessionId, notif.seq);
+        }
+        if (failOutcome.wakeTurnIds.length > 0 && running) {
+          void triggerDrain();
+        }
+      }
       if (deps.otelTracer?.enabled) {
         deps.otelTracer.emitSpan({
           name: 'agent.turn.error',

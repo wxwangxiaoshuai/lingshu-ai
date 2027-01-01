@@ -324,7 +324,7 @@ const AggregatedAssistantTurnItem = memo(function AggregatedAssistantTurnItem({
             tabIndex={block.pending ? -1 : undefined}
             className="min-w-0 scroll-my-6"
           >
-            <A2UISurfaceRenderer frames={block.frames} citationText={citationText} adapter={turnAdapter} />
+            <A2UISurfaceRenderer frames={block.frames} citationText={citationText} adapter={turnAdapter} isStreaming={isStreamingActive} />
           </div>
         ) : (
           <ComplianceHighlightedText
@@ -689,7 +689,7 @@ export function WorkbenchMessageFeed({
             </Text>
           ) : null}
           {streaming.a2uiSurfaces.length > 0 ? (
-            <A2UISurfaceRenderer frames={streaming.a2uiSurfaces} citationText={streaming.content ?? ''} adapter={byTurn.get(streaming.turnId ?? '') ?? adapter} />
+            <A2UISurfaceRenderer frames={streaming.a2uiSurfaces} citationText={streaming.content ?? ''} adapter={byTurn.get(streaming.turnId ?? '') ?? adapter} isStreaming={!streaming.errorMessage} />
           ) : null}
         </WorkbenchAssistantTurn>
       ) : null}

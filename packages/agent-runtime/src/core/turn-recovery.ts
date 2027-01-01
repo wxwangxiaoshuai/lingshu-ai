@@ -513,31 +513,70 @@ export async function runDeterministicTurnRecovery(deps: TurnRecoveryDeps): Prom
             await deps.leaseGuard?.checkpoint('remote');
             await llmRecovery.markStaleHoldUnknown(ctx, staleHoldId, 'LLM_STEP_CRASH_RECOVERY');
           }
-          // P0-2 / BR-23：已派发且未完整结束的模型步骤不得写回可重放 FAILED，必须保留原动作并挂起待核
-          await durableStore.commitMilestone(ctx, {
-            sessionId,
-            threadId,
-            turnId,
-            runId,
-            fencingToken,
-            events: [],
-            ledgerMutations: [
-              wasDispatched
-                ? {
-                    entryId,
-                    status: 'NEEDS_RECONCILE',
-                    resultJson: {
-                      recoveredFromCrash: true,
-                      feeState: 'PENDING_UNKNOWN',
-                      noReplay: true,
-                      ...(staleHoldId ? { holdId: staleHoldId } : {}),
-                    },
-                  }
-                : { entryId, status: 'FAILED', resultJson: { recoveredFromCrash: true, dispatched: false } },
-            ],
-          });
+          // P0-2 / BR-23：已派发且未完整结束的模型步骤不得写回可重放 FAILED，必须保留原动作并挂起待核（带 deadline 与核实卡，防永久挂死）
           if (wasDispatched) {
+            const deadlineAt = new Date(Date.now() + WAIT_DEFAULT_DEADLINE_MS.MANUAL_RECONCILE);
+            const card = buildManualReconcileA2uiCard({
+              entryId,
+              turnId,
+              toolDisplayName: '模型推理步骤',
+              summary: '模型推理步骤在服务中断时已派发，系统无法确认最终结果。为避免重复扣费或重复输出，请核实后选择继续重试或中止。',
+              deadlineAtIso: deadlineAt.toISOString(),
+              personalOnly: false,
+            });
+            const reconcileEvt: NewDurableEvent = {
+              type: 'plugin:lingshu/reconcile-required',
+              payload: {
+                executionId: entry.id,
+                toolCallId: entry.toolCallId,
+                toolName: 'llm_step',
+                billingHoldId: staleHoldId ?? entry.billingHoldId,
+                reason: 'LLM_STEP_INTERRUPTED_AFTER_DISPATCH',
+                a2uiCard: card,
+              },
+              ignorable: true,
+            };
+            const surfaceEvt: NewDurableEvent = {
+              type: 'a2ui/surface',
+              payload: { a2uiMessage: card, entryId: entry.id, turnId },
+              surfaceOp: 'append',
+            };
+            await durableStore.commitMilestone(ctx, {
+              sessionId,
+              threadId,
+              turnId,
+              runId,
+              fencingToken,
+              events: [reconcileEvt, surfaceEvt],
+              ledgerMutations: [
+                {
+                  entryId,
+                  status: 'NEEDS_RECONCILE',
+                  waitKind: 'MANUAL_RECONCILE',
+                  signalKey: SignalKeys.reconcile(entryId),
+                  deadlineAt,
+                  resultJson: {
+                    recoveredFromCrash: true,
+                    feeState: 'PENDING_UNKNOWN',
+                    noReplay: true,
+                    ...(staleHoldId ? { holdId: staleHoldId } : {}),
+                  },
+                },
+              ],
+            });
             hasBlockingWaitOrReconcile = true;
+          } else {
+            await durableStore.commitMilestone(ctx, {
+              sessionId,
+              threadId,
+              turnId,
+              runId,
+              fencingToken,
+              events: [],
+              ledgerMutations: [
+                { entryId, status: 'FAILED', resultJson: { recoveredFromCrash: true, dispatched: false } },
+              ],
+            });
           }
         }
         continue;
@@ -599,10 +638,11 @@ export async function runDeterministicTurnRecovery(deps: TurnRecoveryDeps): Prom
     return { action: 'SUSPEND_TURN', targetStatus: 'PAUSED', reason: 'TURN_PAUSED', loopMessages };
   }
   if (turn.cancelRequestedAt) {
+    // 此时已确认 stillWaiting === false（无在途等待或待核实账本），直接收敛为终态 CANCELLED，防止永久卡死 CANCELLING
     return {
-      action: 'SUSPEND_TURN',
-      targetStatus: 'CANCELLING',
-      reason: 'TURN_CANCELLING',
+      action: 'TERMINATE_TURN',
+      targetStatus: 'CANCELLED',
+      reason: 'TURN_CANCELLED_ON_RECOVERY',
       loopMessages,
     };
   }

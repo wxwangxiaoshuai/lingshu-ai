@@ -853,7 +853,8 @@ export function createAgentHitlService(deps: AgentHitlServiceDeps) {
           await lease.checkpoint('remote');
           let cancelledDuringConsume = false;
           const txResult = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
-            await lease.checkpoint('remote');
+            // 事务内仅做同步本地租约资格检查，禁止在持有 PG 行锁期间做远程 Redis 网络往返
+            await lease.checkpoint('local');
             const transitionInput = {
               status: input.decision,
               decidedBy: ctx.userId,
@@ -898,7 +899,7 @@ export function createAgentHitlService(deps: AgentHitlServiceDeps) {
                 reason: input.reason ?? null,
               },
             });
-            await lease.checkpoint('remote');
+            await lease.checkpoint('local');
             // P0-5A：工作台驳回时同事务将关联 928 草稿置 CANCELLED
             if (input.decision === 'REJECTED') {
               await wecomNurtureRepository.cancelPendingDraftsByApprovalIdsInTx(
@@ -922,12 +923,12 @@ export function createAgentHitlService(deps: AgentHitlServiceDeps) {
                 : await updateProgressiveTrustInTx(tx, ctx, approval, input.decision);
             let preferenceCreatedId: TenantAgentMemoryId | null = null;
             if (!isPlatformTest && input.decision === 'APPROVED_WITH_EDITS' && input.rememberPreference) {
-              await lease.checkpoint('remote');
+              await lease.checkpoint('local');
               preferenceCreatedId = await writeHitlPreferenceMemoryInTx(tx, ctx, approval, input, editDiff);
             }
             if (!isPlatformTest && approval.actionType === 'agent.temp_hire' && input.decision === 'APPROVED') {
               const orig = (approval.originalArgs ?? {}) as Record<string, unknown>;
-              await lease.checkpoint('remote');
+              await lease.checkpoint('local');
               await agentSessionRepository.appendTempHiredAgent(tx, ctx.tenantId, approval.sessionId as SessionId, {
                 agentCode: String(orig.agentCode ?? approval.agentCode),
                 approvalId: approval.id,
@@ -948,7 +949,7 @@ export function createAgentHitlService(deps: AgentHitlServiceDeps) {
               const canWriteOverride =
                 scopeType === 'USER' ? approval.requestedBy === ctx.userId : hasPermission(ctx.role, 'connector.manage');
               if (canWriteOverride) {
-                await lease.checkpoint('remote');
+                await lease.checkpoint('local');
                 const existingInst = await capabilityConnectorRepository.findInstallation(
                   tx,
                   ctx.tenantId,
@@ -956,7 +957,7 @@ export function createAgentHitlService(deps: AgentHitlServiceDeps) {
                   scopeType,
                   scopeType === 'USER' ? ctx.userId : null,
                 );
-                await lease.checkpoint('remote');
+                await lease.checkpoint('local');
                 await capabilityConnectorRepository.upsertInstallation(tx, ctx.tenantId, {
                   id: IdFactory.connectorInstall(),
                   connectorId: cpRef.connectorId as ConnectorId,
@@ -986,17 +987,17 @@ export function createAgentHitlService(deps: AgentHitlServiceDeps) {
             if (approval.actionType === 'agent.handoff' && deps.handoffService && typeof cpRef?.handoffId === 'string') {
               const hndId = cpRef.handoffId as HandoffId;
               if (input.decision === 'APPROVED') {
-                await lease.checkpoint('remote');
+                await lease.checkpoint('local');
                 const dispatched = await deps.handoffService.dispatchApprovedHandoffInTx(tx, ctx, hndId);
                 handoffWakeTurnId = dispatched.wakeTurnId;
               } else {
-                await lease.checkpoint('remote');
+                await lease.checkpoint('local');
                 await deps.handoffService.rejectPendingHandoffInTx(tx, ctx, hndId, input.reason);
               }
             }
 
             // CHG-01：与审批裁决同一租户事务内调用统一 signalTurn()（移除无原因拒绝早退分支，交恢复期静默收口）
-            await lease.checkpoint('remote');
+            await lease.checkpoint('local');
             const signalRes = await agentSignalRepository.signalTurn(tx, ctx.tenantId, {
               signalKey: SignalKeys.hitl(approvalId),
               idempotencyKey: input.idempotencyKey,
@@ -1013,7 +1014,7 @@ export function createAgentHitlService(deps: AgentHitlServiceDeps) {
 
             // 961：同事务写入 card/state_updated（与必要 turn/state_changed）保证多端卡片终态实时同步
             const sessionId = approval.sessionId as SessionId;
-            await lease.checkpoint('remote');
+            await lease.checkpoint('local');
             const threadId =
               signalRes.threadId ??
               ((await agentThreadRepository.findPrimaryBySession(tx, ctx.tenantId, sessionId))?.id as
@@ -1021,7 +1022,7 @@ export function createAgentHitlService(deps: AgentHitlServiceDeps) {
                 | undefined);
             let committedSeq: number | null = null;
             if (threadId) {
-              await lease.checkpoint('remote');
+              await lease.checkpoint('local');
               const actorLookup = await resolveAgentDisplayNames(deps.db, tx, ctx.tenantId, {
                 userIds: [ctx.userId],
               });

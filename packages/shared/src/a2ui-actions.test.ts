@@ -75,6 +75,9 @@ describe('a2ui-actions & agent-labels', () => {
     expect(isAllowedMerchantPath('//evil.example.com/workbench')).toBe(false);
     expect(isAllowedMerchantPath('/admin/tenants')).toBe(false);
     expect(isAllowedMerchantPath('/workbench-evil')).toBe(false);
+    expect(isAllowedMerchantPath('/workbench/../admin')).toBe(false);
+    expect(isAllowedMerchantPath('/workbench/%2e%2e/admin')).toBe(false);
+    expect(isAllowedMerchantPath('/workbench\\..\\admin')).toBe(false);
   });
 
   it('校验 LiquidActionSpecSchema 判别联合类型', () => {
@@ -131,5 +134,26 @@ describe('a2ui-actions & agent-labels', () => {
     expect(formatHitlActionTypeLabel('unknown.op')).toBe('高风险业务操作');
     expect(formatAgentToolStepLabel('kb_search')).toBe('检索企业知识库');
     expect(formatAgentToolStepLabel('some_custom_tool')).toBe('正在处理');
+  });
+
+  it('A2UI 安全护栏拦截驼峰/动词前缀高危写域、蛇形特权键、超深度载荷与未闭合围栏毒化', async () => {
+    const { evaluateA2UIActionGuard, createA2UIMixedStreamParser } = await import('./index.js');
+    expect(evaluateA2UIActionGuard('publishNow').decision).toBe('ESCALATE_TO_TRACK_A');
+    expect(evaluateA2UIActionGuard('billingCharge').decision).toBe('ESCALATE_TO_TRACK_A');
+    expect(evaluateA2UIActionGuard('do_publish').decision).toBe('ESCALATE_TO_TRACK_A');
+    expect(evaluateA2UIActionGuard('auto.credit.deduct').decision).toBe('ESCALATE_TO_TRACK_A');
+    expect(evaluateA2UIActionGuard('viral.request_publish').decision).toBe('ALLOW_LOCAL_OR_AGENT');
+    expect(evaluateA2UIActionGuard('filter.list', { amount_micros: 100 }).decision).toBe('BLOCK_INJECTION');
+    expect(evaluateA2UIActionGuard('filter.list', { canDecide: true }).decision).toBe('BLOCK_INJECTION');
+    // 超过 8 层嵌套 Fail-Closed 拦截
+    let deep: Record<string, unknown> = { ok: 1 };
+    for (let i = 0; i < 10; i++) deep = { nested: deep };
+    expect(evaluateA2UIActionGuard('filter.list', deep).decision).toBe('BLOCK_INJECTION');
+    // flush() 必须重置 mode = 'TEXT'，防止未闭合 <a2ui> 毒化下一步自然语言
+    const parser = createA2UIMixedStreamParser({ allowServerBusinessCatalog: false });
+    parser.push('前文<a2ui>{"broken":');
+    parser.flush();
+    const nextStepChunks = parser.push('下一步正常自然语言回复');
+    expect(nextStepChunks.some((c) => c.kind === 'text.delta' && c.delta.includes('下一步正常自然语言回复'))).toBe(true);
   });
 });

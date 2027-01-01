@@ -206,6 +206,8 @@ export function createSysViralPack(deps: SysViralPackDeps = {}): SystemCapabilit
     }),
     requiredPermission: 'content.publish',
     isReadOnly: false,
+    isWriteExternal: true,
+    recoveryPolicy: 'MANUAL_RECONCILE',
     hitlLevel: 'L2_INLINE_CONFIRM',
     actionType: 'sys_viral.submit_or_publish',
     async execute(ctx, args) {

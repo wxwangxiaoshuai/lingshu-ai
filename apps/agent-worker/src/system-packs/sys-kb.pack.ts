@@ -95,6 +95,7 @@ export function createSysKbPack(deps: SysKbPackDeps): SystemCapabilityPack {
       description: '列出当前操作人可见的知识库（含可读名、范围、是否可写与文档数）。',
       parameters: SYS_KB_LIST_PARAMS,
       requiredPermission: 'workspace.chat',
+      isReadOnly: true,
       timeoutMs: 8_000,
       retryable: true,
       async execute(ctx) {
@@ -127,6 +128,7 @@ export function createSysKbPack(deps: SysKbPackDeps): SystemCapabilityPack {
       description: '按问题检索命中切片，返回切片 ID、文档标题、召回分与原切片正文，供答错溯源与切片微调前定位。',
       parameters: SYS_KB_DIAGNOSE_PARAMS,
       requiredPermission: 'workspace.chat',
+      isReadOnly: true,
       timeoutMs: 12_000,
       retryable: true,
       async execute(ctx, rawArgs) {
@@ -162,6 +164,7 @@ export function createSysKbPack(deps: SysKbPackDeps): SystemCapabilityPack {
       description: '查询近期知识库检索零命中问题清单，辅助补录 FAQ。',
       parameters: SYS_KB_ANALYTICS_PARAMS,
       requiredPermission: 'kb.manage',
+      isReadOnly: true,
       timeoutMs: 8_000,
       retryable: true,
       async execute(ctx, rawArgs) {
@@ -176,6 +179,7 @@ export function createSysKbPack(deps: SysKbPackDeps): SystemCapabilityPack {
       description: '列出同行业可挂载的官方知识库清单及挂载状态。',
       parameters: SYS_KB_LIST_PARAMS,
       requiredPermission: 'kb.manage',
+      isReadOnly: true,
       timeoutMs: 8_000,
       retryable: true,
       async execute(ctx) {

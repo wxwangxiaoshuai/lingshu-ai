@@ -7,12 +7,13 @@ import {
   type A2UIUserAction,
   type DraftChatPayload,
   type FileId,
+  type LiquidActionKind,
   type LiquidActionSpec,
   type LiquidInspectModalKind,
   type SurfaceId,
 } from '@lingshu/shared';
 import { Check, Loader2 } from 'lucide-react';
-import { createContext, useCallback, useContext, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Button, type ButtonProps } from '../button.js';
 import { cn } from '../utils/cn.js';
 
@@ -70,6 +71,8 @@ export interface LiquidActionProviderProps {
   readonly adapter: LiquidActionHostAdapter;
   readonly surfaceId: string;
   readonly catalogId: A2UICatalogId;
+  /** 可选动作类型白名单（由 BusinessCardHost 注入，确保所有 LiquidActionButton 强制受控） */
+  readonly allowedActionKinds?: readonly LiquidActionKind[];
   readonly children: ReactNode;
 }
 
@@ -77,10 +80,14 @@ export function LiquidActionProvider({
   adapter,
   surfaceId,
   catalogId,
+  allowedActionKinds,
   children,
 }: LiquidActionProviderProps) {
   const dispatch = useCallback(
     async (action: LiquidActionSpec, meta?: { readonly componentId?: string }): Promise<unknown> => {
+      if (allowedActionKinds && !allowedActionKinds.includes(action.kind)) {
+        throw new Error(`当前卡片不允许触发动作类型 ${action.kind}`);
+      }
       switch (action.kind) {
         case 'LOCAL_UI': {
           if (action.op === 'copy' && typeof action.payload === 'string') {
@@ -204,6 +211,13 @@ export function LiquidActionButton({
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
   const [triggered, setTriggered] = useState(false);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   const handleClick = async () => {
     if (busy || triggered) return;
@@ -213,7 +227,8 @@ export function LiquidActionButton({
       const result = await dispatch(action, { componentId });
       if (action.kind === 'LOCAL_UI' && action.op === 'copy') {
         setCopied(true);
-        setTimeout(() => setCopied(false), 1500);
+        if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = setTimeout(() => setCopied(false), 1500);
       } else if (action.kind === 'AGENT_CONTINUE') {
         setTriggered(true);
       }

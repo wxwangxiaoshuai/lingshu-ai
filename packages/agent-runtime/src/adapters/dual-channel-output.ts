@@ -34,7 +34,8 @@ export function createDualChannelOutputPipeline(deps: {
   readonly emitter: StreamEmitter;
   readonly logger?: Logger;
 }): OutputPipelineInstance {
-  const parser = createA2UIMixedStreamParser({ allowServerBusinessCatalog: true });
+  // 原始 LLM 文本流严禁放通 lingshu.business 强事务卡与高危写域黑名单；服务端业务卡仅经工具/事件信道直接落盘
+  const parser = createA2UIMixedStreamParser({ allowServerBusinessCatalog: false });
   let accumulatedPlainText = '';
   const accumulatedA2uiSurfaces: A2UIV1Message[] = [];
   let stepPlainText = '';

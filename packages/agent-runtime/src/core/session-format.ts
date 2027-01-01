@@ -430,6 +430,89 @@ function applyMapPoiRadarCardPatchInPlace(
   }
 }
 
+/** 回放态合并 desktop_execution 桌面执行终态补丁，防止刷新后回退 AWAITING_CONFIRM */
+function applyDesktopExecutionCardPatchInPlace(
+  messages: ProjectedSessionMessage[],
+  refId: string,
+  patch: Record<string, unknown>,
+): void {
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const surfaces = messages[i]!.a2uiSurfaces;
+    if (!surfaces?.length) continue;
+    let messageChanged = false;
+    const nextSurfaces = surfaces.map((surface) => {
+      if (!('updateComponents' in surface)) return surface;
+      let surfaceChanged = false;
+      const nextComponents = surface.updateComponents.components.map((comp) => {
+        if (
+          comp.component === 'desktop_execution' &&
+          (comp.props['executionId'] === refId || comp.props['approvalId'] === refId)
+        ) {
+          surfaceChanged = true;
+          return {
+            ...comp,
+            props: {
+              ...comp.props,
+              ...patch,
+              ...(typeof patch['lifecycle'] === 'string' && patch['lifecycle'] !== 'AWAITING_CONFIRM'
+                ? { canDecide: false }
+                : {}),
+            },
+          };
+        }
+        return comp;
+      });
+      if (!surfaceChanged) return surface;
+      messageChanged = true;
+      return {
+        ...surface,
+        updateComponents: { ...surface.updateComponents, components: nextComponents },
+      };
+    });
+    if (messageChanged) {
+      messages[i] = { ...messages[i]!, a2uiSurfaces: nextSurfaces };
+      return;
+    }
+  }
+}
+
+/** 回放态合并 desktop_asset_sync_card 桌面素材同步终态补丁 */
+function applyDesktopAssetSyncCardPatchInPlace(
+  messages: ProjectedSessionMessage[],
+  refId: string,
+  patch: Record<string, unknown>,
+): void {
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const surfaces = messages[i]!.a2uiSurfaces;
+    if (!surfaces?.length) continue;
+    let messageChanged = false;
+    const nextSurfaces = surfaces.map((surface) => {
+      if (!('updateComponents' in surface)) return surface;
+      let surfaceChanged = false;
+      const nextComponents = surface.updateComponents.components.map((comp) => {
+        if (
+          comp.component === 'desktop_asset_sync_card' &&
+          (comp.props['executionId'] === refId || comp.props['batchId'] === refId)
+        ) {
+          surfaceChanged = true;
+          return { ...comp, props: { ...comp.props, ...patch } };
+        }
+        return comp;
+      });
+      if (!surfaceChanged) return surface;
+      messageChanged = true;
+      return {
+        ...surface,
+        updateComponents: { ...surface.updateComponents, components: nextComponents },
+      };
+    });
+    if (messageChanged) {
+      messages[i] = { ...messages[i]!, a2uiSurfaces: nextSurfaces };
+      return;
+    }
+  }
+}
+
 /** 将 a2ui/surface 卡片挂载到最近一条 assistant 消息；对 manual_reconcile / web_sources 原位覆盖防双卡 */
 function upsertSurfaceIntoMessages(
   messages: ProjectedSessionMessage[],
@@ -595,6 +678,26 @@ export function projectDisplayMessages(events: readonly LingshuSessionEvent[]): 
         !Array.isArray(mapPoiRadarPatch)
       ) {
         applyMapPoiRadarCardPatchInPlace(result, refId, mapPoiRadarPatch as Record<string, unknown>);
+      }
+      const desktopPatch = evt.data['desktopPatch'];
+      if (
+        cardKind === 'desktop_execution' &&
+        refId &&
+        desktopPatch &&
+        typeof desktopPatch === 'object' &&
+        !Array.isArray(desktopPatch)
+      ) {
+        applyDesktopExecutionCardPatchInPlace(result, refId, desktopPatch as Record<string, unknown>);
+      }
+      const desktopAssetSyncPatch = evt.data['desktopAssetSyncPatch'];
+      if (
+        cardKind === 'desktop_asset_sync' &&
+        refId &&
+        desktopAssetSyncPatch &&
+        typeof desktopAssetSyncPatch === 'object' &&
+        !Array.isArray(desktopAssetSyncPatch)
+      ) {
+        applyDesktopAssetSyncCardPatchInPlace(result, refId, desktopAssetSyncPatch as Record<string, unknown>);
       }
     }
   }

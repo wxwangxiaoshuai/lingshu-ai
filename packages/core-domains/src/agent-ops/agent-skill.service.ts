@@ -193,13 +193,14 @@ export function createAgentSkillService(deps: { readonly db: LingShuDb }) {
           tenantSkills: tenantSkills.filter((s) => s.category !== 'system_ops'),
           industryCode,
         });
-        const byCode = new Map(effective.map((s) => [s.skillCode, s]));
-        // 含停用态列表视图：补充未进入生效集的停用态租户私有技能，避免商家在技能库中找不到自己停用的技能
+        const effectiveIds = new Set(effective.map((s) => s.id));
+        const extraDisabledTenantSkills: AgentSkillRow[] = [];
+        // 含停用态列表视图：保留全部未进入生效集的停用态租户私有技能（含覆写官方 skillCode 的停用记录），避免形成不可见幽灵死锁
         for (const s of tenantSkills) {
           if (s.category === 'system_ops') continue;
-          if (!byCode.has(s.skillCode)) byCode.set(s.skillCode, s);
+          if (!effectiveIds.has(s.id)) extraDisabledTenantSkills.push(s);
         }
-        items = [...byCode.values()];
+        items = [...effective, ...extraDisabledTenantSkills];
       }
       return {
         items: items.map((s) => ({
@@ -559,6 +560,9 @@ export function createAgentSkillService(deps: { readonly db: LingShuDb }) {
         readonly enabled?: boolean;
       },
     ): Promise<AgentSkillRow> {
+      if (!SKILL_CODE_REGEX.test(input.skillCode.trim())) {
+        throw AppError.validation({ skillCode: ['skillCode 格式无效（须为小写字母开头、2-64 位字母数字下划线或连字符）'] });
+      }
       if (input.scope === 'INDUSTRY' && !input.industryCode?.trim()) {
         throw AppError.validation({ industryCode: ['行业技能必须指定 industryCode'] });
       }

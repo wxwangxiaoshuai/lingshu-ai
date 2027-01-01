@@ -208,10 +208,17 @@ export function mergeReplayCardStates(input: {
             decisionReason: approvalRow.decisionReason ?? null,
             editDiff: (approvalRow.editDiff as HitlEditDiff | null) ?? null,
           };
+          const desktopLifecycleOverride =
+            comp.component === 'desktop_execution' &&
+            comp.props.lifecycle === 'AWAITING_CONFIRM' &&
+            (effectiveStatus === 'REJECTED' || effectiveStatus === 'EXPIRED')
+              ? { lifecycle: 'CANCELLED' }
+              : {};
           return {
             ...comp,
             props: {
               ...comp.props,
+              ...desktopLifecycleOverride,
               canDecide: false,
               ...(decisionCheck.reason ? { cannotDecideReason: decisionCheck.reason } : {}),
               resolvedState: formatConvergedResolvedState(comp.component, resolvedObj),

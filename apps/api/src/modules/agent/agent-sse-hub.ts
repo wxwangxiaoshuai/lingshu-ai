@@ -43,6 +43,8 @@ export function createAgentSseStreamHub(deps: {
 
   let activeConnections = 0;
   const channelListeners = new Map<string, Set<(payload: string) => void>>();
+  /** 记录每个频道正在进行的首订 Promise，串行化并发首订避免竞态与僵尸频道 */
+  const pendingSubscribes = new Map<string, Promise<void>>();
 
   const onMessage = (channel: string, payload: string) => {
     const listeners = channelListeners.get(channel);
@@ -66,12 +68,29 @@ export function createAgentSseStreamHub(deps: {
     set.add(listener);
 
     if (isFirstSubscriber) {
+      const subPromise = Promise.resolve(pubsub.subscribe(channel)).then(() => undefined);
+      pendingSubscribes.set(channel, subPromise);
       try {
-        await pubsub.subscribe(channel);
+        await subPromise;
       } catch (err) {
-        set.delete(listener);
-        if (set.size === 0) channelListeners.delete(channel);
+        // 首订失败必须整频道清理，防止并发合入的其他监听者将频道留在内存形成僵尸频道
+        channelListeners.delete(channel);
         throw err;
+      } finally {
+        if (pendingSubscribes.get(channel) === subPromise) {
+          pendingSubscribes.delete(channel);
+        }
+      }
+    } else {
+      const inflight = pendingSubscribes.get(channel);
+      if (inflight) {
+        try {
+          await inflight;
+        } catch (err) {
+          set.delete(listener);
+          if (set.size === 0) channelListeners.delete(channel);
+          throw err;
+        }
       }
     }
 

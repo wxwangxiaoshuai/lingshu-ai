@@ -85,14 +85,31 @@ export const ALLOWED_MERCHANT_ROUTE_PREFIXES = [
   '/legal',
 ] as const;
 
-/** 校验目标路径是否在商家端站内白名单内 */
+/** 校验目标路径是否在商家端站内白名单内（拒绝协议注入、反斜杠与编码路径穿越） */
 export function isAllowedMerchantPath(path: string): boolean {
   const trimmed = path.trim();
   if (!trimmed.startsWith('/') || trimmed.startsWith('//')) return false;
-  if (/[\r\n\0]/.test(trimmed)) return false;
-  const pathname = trimmed.split(/[?#]/, 1)[0] ?? '';
+  if (/[\r\n\0\\]/.test(trimmed)) return false;
+  const rawPathname = trimmed.split(/[?#]/, 1)[0] ?? '';
+  let decodedPathname: string;
+  try {
+    decodedPathname = decodeURIComponent(rawPathname);
+  } catch {
+    return false;
+  }
+  if (decodedPathname.includes('\\')) return false;
+  const segments = decodedPathname.split('/');
+  if (segments.some((seg) => seg === '.' || seg === '..')) return false;
+  let normalizedPathname: string;
+  try {
+    const parsed = new URL(trimmed, 'https://merchant.invalid');
+    if (parsed.origin !== 'https://merchant.invalid') return false;
+    normalizedPathname = parsed.pathname;
+  } catch {
+    return false;
+  }
   return ALLOWED_MERCHANT_ROUTE_PREFIXES.some(
-    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
+    (prefix) => normalizedPathname === prefix || normalizedPathname.startsWith(`${prefix}/`),
   );
 }
 
@@ -157,7 +174,7 @@ export const LiquidActionSpecSchema = z.discriminatedUnion('kind', [
       z.object({modalKind:z.literal('media_preview'),source:z.literal('asset'),refId:AssetIdSchema}).strict(),
       z.object({modalKind:z.literal('media_preview'),source:z.literal('generated'),refId:FileIdSchema}).strict(),
       z.object({
-        routePath: z.string().min(1),
+        routePath: z.string().min(1).refine(isAllowedMerchantPath, '目标路径不在允许的站内导航白名单中'),
       }),
     ]),
   }),

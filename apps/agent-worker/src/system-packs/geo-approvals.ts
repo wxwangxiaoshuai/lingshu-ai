@@ -41,6 +41,8 @@ export function geoApprovals(deps: SysGeoPackDeps): ToolSpec[] {
     minPlanCode: 'LITE',
     requiredPermission: 'content.publish',
     hitlLevel: 'L2_INLINE_CONFIRM',
+    isWriteExternal: true,
+    recoveryPolicy: 'MANUAL_RECONCILE',
     async execute(ctx, args) {
       assertPermission(ctx, 'content.publish');
       const rows = await deps.anchorService!.listAnchorPages(ctx);
@@ -57,6 +59,8 @@ export function geoApprovals(deps: SysGeoPackDeps): ToolSpec[] {
     minPlanCode: 'LITE',
     requiredPermission: 'content.publish',
     hitlLevel: 'L2_INLINE_CONFIRM',
+    isWriteExternal: true,
+    recoveryPolicy: 'MANUAL_RECONCILE',
     async execute(ctx, args) {
       assertPermission(ctx, 'content.publish');
       const item = (await deps.syndicateService!.listSyndicateContents(ctx)).find((i) => i.id === args.contentId);
@@ -86,9 +90,36 @@ export function geoApprovals(deps: SysGeoPackDeps): ToolSpec[] {
     minPlanCode: 'LITE',
     requiredPermission: 'content.publish',
     hitlLevel: 'L2_INLINE_CONFIRM',
+    isWriteExternal: true,
+    recoveryPolicy: 'MANUAL_RECONCILE',
     actionType: 'geo.batch_syndicate_dispatch',
+    async beforeHitlGuard(ctx, rawArgs) {
+      const args = GeoBatchSyndicateApprovalSchema.parse(rawArgs);
+      const [allContents, allKeywords] = await Promise.all([
+        deps.syndicateService!.listSyndicateContents(ctx),
+        deps.probeService!.listKeywords(ctx),
+      ]);
+      const kwById = new Map(allKeywords.map((k) => [k.id, k]));
+      const contentById = new Map(allContents.map((c) => [c.id, c]));
+      for (const item of args.items) {
+        const row = contentById.get(item.contentId);
+        const kw = row ? kwById.get(row.keywordId) : undefined;
+        if (!row || !kw || !isStoreAccessibleForGeo(ctx, kw.storeId)) stale();
+      }
+    },
     async execute(ctx, args) {
       assertPermission(ctx, 'content.publish');
+      const [allContents, allKeywords] = await Promise.all([
+        deps.syndicateService!.listSyndicateContents(ctx),
+        deps.probeService!.listKeywords(ctx),
+      ]);
+      const kwById = new Map(allKeywords.map((k) => [k.id, k]));
+      const contentById = new Map(allContents.map((c) => [c.id, c]));
+      for (const item of args.items) {
+        const row = contentById.get(item.contentId);
+        const kw = row ? kwById.get(row.keywordId) : undefined;
+        if (!row || !kw || !isStoreAccessibleForGeo(ctx, kw.storeId)) stale();
+      }
       return deps.syndicateService!.batchDispatch(ctx, {
         items: args.items.map((item) => ({
           contentId: item.contentId,
@@ -200,12 +231,13 @@ export function geoBuilders(deps: SysGeoPackDeps) {
       deps.syndicateService?.listSyndicateContents(ctx) ?? Promise.resolve([]),
       deps.probeService?.listKeywords(ctx) ?? Promise.resolve([]),
     ]);
-    const kwMap = new Map(allKeywords.map((k) => [k.id, k.keyword]));
+    const kwMap = new Map(allKeywords.map((k) => [k.id, k]));
     const contentMap = new Map(allContents.map((c) => [c.id, c]));
     const variants = [];
     for (const item of args.items) {
       const row = contentMap.get(item.contentId);
-      if (!row) stale();
+      const kw = row ? kwMap.get(row.keywordId) : undefined;
+      if (!row || !kw || !isStoreAccessibleForGeo(ctx, kw.storeId)) stale();
       const channel = row.channel as GeoSyndicateChannel;
       const usage =
         item.targetSlotId && deps.syndicateService
@@ -214,7 +246,7 @@ export function geoBuilders(deps: SysGeoPackDeps) {
       variants.push({
         contentId: row.id,
         keywordId: row.keywordId,
-        keywordText: kwMap.get(row.keywordId) ?? '买单意图词',
+        keywordText: kw.keyword ?? '买单意图词',
         channel,
         channelLabel: GEO_SYNDICATE_CHANNEL_LABELS[channel],
         title: row.title,

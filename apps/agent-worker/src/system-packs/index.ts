@@ -231,7 +231,10 @@ export function assembleWorkerSystemPacks(deps: AssembleSystemPacksDeps): {
     }),
     ...createSysLeadCardBuilders(),
     ...geoBuilders(deps.geoPackDeps??{}),
-    ...createSysWecomCardBuilders({ db: deps.db }),
+    ...createSysWecomCardBuilders({
+      db: deps.db,
+      assetSearchPort: deps.wecomPackDeps?.assetSearchPort,
+    }),
     ...(deps.modelRuntime
       ? createOpenMediaCardBuilders({
           modelRuntime: deps.modelRuntime,

@@ -2,8 +2,11 @@ import { SkillPreparationSchema, type SkillPreparation } from '@lingshu/shared';
 import { SkillPreparationEditor } from '@lingshu/ui';
 import { AssetIconPicker } from '@lingshu/ui';
 import {
+  AI_AGENT_CODES,
+  getAiAgentDisplay,
   SKILL_CATEGORIES,
   SKILL_CATEGORY_LABELS,
+  SYSTEM_CAPABILITY_PACK_CODES,
   TENANT_INDUSTRIES,
   TENANT_INDUSTRY_LABELS,
   type ConnectorDto,
@@ -59,6 +62,9 @@ export function PlatformSkillModal({
   const [starterPrompt, setStarterPrompt] = useState('');
   const [selectedConnectors, setSelectedConnectors] = useState<readonly string[]>([]);
   const [selectedTools, setSelectedTools] = useState<readonly string[]>([]);
+  const [selectedSystemPacks, setSelectedSystemPacks] = useState<readonly string[]>([]);
+  const [targetAgentCodes, setTargetAgentCodes] = useState<readonly string[]>([]);
+  const [locked, setLocked] = useState(false);
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -81,6 +87,9 @@ export function PlatformSkillModal({
       setStarterPrompt(editingSkill.starterPrompt ?? '');
       setSelectedConnectors(editingSkill.requiredConnectors ?? []);
       setSelectedTools(editingSkill.requiredTools ?? []);
+      setSelectedSystemPacks(editingSkill.requiredSystemPacks ?? []);
+      setTargetAgentCodes(editingSkill.targetAgentCodes ?? []);
+      setLocked(Boolean(editingSkill.locked));
     } else {
       setScope('PLATFORM');
       setIndustryCode('local_food');
@@ -94,16 +103,26 @@ export function PlatformSkillModal({
       setStarterPrompt('');
       setSelectedConnectors([]);
       setSelectedTools([]);
+      setSelectedSystemPacks([]);
+      setTargetAgentCodes([]);
+      setLocked(false);
     }
   }, [open, editingSkill]);
 
   const toggleConnector = (connector: ConnectorDto) => {
-    setSelectedConnectors((prev) => {
-      const isSelected = prev.includes(connector.slug) || prev.includes(connector.id);
-      return isSelected
-        ? prev.filter((item) => item !== connector.slug && item !== connector.id)
-        : [...prev, connector.slug];
-    });
+    const isSelected = selectedConnectors.includes(connector.slug) || selectedConnectors.includes(connector.id);
+    if (isSelected) {
+      setSelectedConnectors((prev) => prev.filter((item) => item !== connector.slug && item !== connector.id));
+      // 取消勾选连接器时同步清理其下属 requiredTools，防止孤儿工具名入库
+      const connToolNames = new Set(
+        (connector.toolsSnapshot ?? []).flatMap((t) => [t.rawToolName, t.namespacedToolName]),
+      );
+      if (connToolNames.size > 0) {
+        setSelectedTools((prev) => prev.filter((tool) => !connToolNames.has(tool)));
+      }
+    } else {
+      setSelectedConnectors((prev) => [...prev, connector.slug]);
+    }
   };
 
   const toggleTool = (rawToolName: string, namespacedToolName: string) => {
@@ -146,6 +165,9 @@ export function PlatformSkillModal({
           starterPrompt: starterPrompt.trim() || null,
           requiredConnectors: selectedConnectors,
           requiredTools: selectedTools,
+          requiredSystemPacks: selectedSystemPacks,
+          targetAgentCodes: scope === 'INDUSTRY' ? targetAgentCodes : [],
+          ...(scope === 'PLATFORM' ? { locked } : {}),
         });
         toast.success('平台/行业技能已更新');
       } else {
@@ -165,6 +187,9 @@ export function PlatformSkillModal({
           starterPrompt: starterPrompt.trim() || null,
           requiredConnectors: selectedConnectors,
           requiredTools: selectedTools,
+          requiredSystemPacks: selectedSystemPacks,
+          targetAgentCodes: scope === 'INDUSTRY' ? targetAgentCodes : [],
+          ...(scope === 'PLATFORM' ? { locked } : {}),
           enabled: true,
         });
         toast.success('平台/行业技能已创建');
@@ -374,6 +399,61 @@ export function PlatformSkillModal({
             )}
           </FormField>
         ) : null}
+
+        <Divider />
+
+        <FormField label="按需解锁系统能力包（requiredSystemPacks）" description="勾选该技能执行时需要动态解锁的原生系统能力包。">
+          {() => (
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+              {SYSTEM_CAPABILITY_PACK_CODES.map((packCode) => {
+                const checked = selectedSystemPacks.includes(packCode);
+                return (
+                  <Checkbox
+                    key={packCode}
+                    checked={checked}
+                    onCheckedChange={(v) =>
+                      setSelectedSystemPacks((prev) =>
+                        v ? (prev.includes(packCode) ? prev : [...prev, packCode]) : prev.filter((p) => p !== packCode),
+                      )
+                    }
+                    label={packCode}
+                  />
+                );
+              })}
+            </div>
+          )}
+        </FormField>
+
+        {scope === 'INDUSTRY' ? (
+          <FormField label="行业技能自动换装适用员工（targetAgentCodes）" description="指定该行业精选技能默认分配给哪些专项数字员工。">
+            {() => (
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                {AI_AGENT_CODES.filter((code) => code !== 'orchestrator').map((code) => (
+                  <Checkbox
+                    key={code}
+                    checked={targetAgentCodes.includes(code)}
+                    onCheckedChange={(v) =>
+                      setTargetAgentCodes((prev) =>
+                        v ? (prev.includes(code) ? prev : [...prev, code]) : prev.filter((c) => c !== code),
+                      )
+                    }
+                    label={getAiAgentDisplay(code).name}
+                  />
+                ))}
+              </div>
+            )}
+          </FormField>
+        ) : (
+          <FormField label="平台锁定（locked）" description="开启后禁止商家创建同编码私有技能覆写此平台技能。">
+            {() => (
+              <Checkbox
+                checked={locked}
+                onCheckedChange={(v) => setLocked(Boolean(v))}
+                label="锁定该平台技能，防止租户同名覆写"
+              />
+            )}
+          </FormField>
+        )}
       </div>
     </Modal>
   );

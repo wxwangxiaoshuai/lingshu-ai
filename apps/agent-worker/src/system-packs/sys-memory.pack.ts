@@ -160,6 +160,7 @@ export function createSysMemoryPack(deps: SysMemoryPackDeps): SystemCapabilityPa
       description: '读取当前生效的 6 维经营画像（含品牌/门店来源）、团队规范、本人个人偏好及已有 topicKey 清单。',
       parameters: GET_EFFECTIVE_PARAMS,
       requiredPermission: 'workspace.chat',
+      isReadOnly: true,
       timeoutMs: 8_000,
       retryable: true,
       async execute(ctx, args) {

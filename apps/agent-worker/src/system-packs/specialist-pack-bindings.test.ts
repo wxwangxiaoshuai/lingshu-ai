@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { createSystemCapabilityPackRegistry } from '@lingshu/agent-runtime';
+import {
+  AgentToolGovernanceRegistry,
+  createSystemCapabilityPackRegistry,
+  registerSystemPackGovernanceSpecs,
+} from '@lingshu/agent-runtime';
 import { OFFICIAL_INDUSTRY_SKILL_SEEDS, OFFICIAL_PRESET_SEEDS } from '@lingshu/db';
-import { TENANT_INDUSTRIES, type TenantContext } from '@lingshu/shared';
+import { SYSTEM_CAPABILITY_PACK_CODES, TENANT_INDUSTRIES, type TenantContext } from '@lingshu/shared';
 import { createOpenDesktopPack } from './open-desktop.pack.js';
 import { createOpenMediaPack } from './open-media.pack.js';
 import { createOpenWebPack } from './open-web.pack.js';
@@ -12,6 +16,7 @@ import { createSysCompliancePack } from './sys-compliance.pack.js';
 import { createSysGeoPack } from './sys-geo.pack.js';
 import { createSysKbPack } from './sys-kb.pack.js';
 import { createSysLeadPack } from './sys-lead.pack.js';
+import { createSysLegalPack } from './sys-legal.pack.js';
 import { createSysMapPack } from './sys-map.pack.js';
 import { createSysMemoryPack } from './sys-memory.pack.js';
 import { createSysNavPack } from './sys-nav.pack.js';
@@ -54,6 +59,7 @@ function buildFullRealPackRegistry() {
     createSysMemoryPack({ db: noopDb }),
     createSysRoutinePack({ db: noopDb }),
     createSysLeadPack({ db: noopDb }),
+    createSysLegalPack({ db: noopDb }),
     createSysGeoPack({}),
     createSysAssetsPack(noopObj, noopObj, noopObj),
     createSysViralPack({}),
@@ -211,6 +217,33 @@ describe('907 真实 18 原生能力包按岗声明式装配与强只读/子能�
     }
     for (const ind of TENANT_INDUSTRIES) {
       expect(byIndustry.get(ind), `一级行业 ${ind} 应恰好有 3 条行业精选技能`).toBe(3);
+    }
+  });
+
+  it('防漂移门禁：registerSystemPackGovernanceSpecs 声明的 isWriteExternal 与实际 ToolSpec 100% 一致', () => {
+    const govRegistry = new AgentToolGovernanceRegistry();
+    registerSystemPackGovernanceSpecs(govRegistry);
+    const allToolsByName = new Map<string, NonNullable<ReturnType<typeof registry.getPack>>['tools'][number]>();
+    for (const packCode of SYSTEM_CAPABILITY_PACK_CODES) {
+      const pack = registry.getPack(packCode);
+      if (!pack) continue;
+      for (const tool of pack.tools) {
+        allToolsByName.set(tool.name, tool);
+      }
+    }
+    for (const [toolName, real] of allToolsByName.entries()) {
+      const gov = govRegistry.getSpec(toolName);
+      if (!gov) continue;
+      if (gov.isWriteExternal === true) {
+        expect(
+          real.isWriteExternal,
+          `外部写工具 ${toolName} 在 ToolSpec 遗漏 isWriteExternal: true（会导致 Dry-Run 穿透与崩溃误重试）`,
+        ).toBe(true);
+        expect(
+          real.recoveryPolicy,
+          `外部写工具 ${toolName} 必须显式声明 recoveryPolicy`,
+        ).toBeDefined();
+      }
     }
   });
 });

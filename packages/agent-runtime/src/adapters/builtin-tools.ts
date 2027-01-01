@@ -346,6 +346,7 @@ export function createBuiltinAgentTools(deps: {
       text: z.string().trim().min(1, '待检测文本不能为空').max(10_000),
     }),
     requiredPermission: 'workspace.chat',
+    isReadOnly: true,
     timeoutMs: 8_000,
     retryable: true,
     async execute(ctx, args) {
@@ -404,6 +405,7 @@ export function createConnectorLoadTool(): ToolSpec {
       connectorIds: z.array(z.string().trim().min(1)).min(1, '至少指定 1 个连接器 ID 或 slug').max(10),
     }),
     requiredPermission: 'workspace.chat',
+    isReadOnly: true,
     timeoutMs: 8_000,
     retryable: true,
     async execute(_ctx, args) {
