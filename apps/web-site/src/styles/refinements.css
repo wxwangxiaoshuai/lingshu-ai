@@ -1,0 +1,234 @@
+/* 首屏以演示、渠道和员工三个真实入口引导继续浏览。 */
+.btn {border-radius:10px}
+header .primary {box-shadow:0 4px 14px -6px var(--brand)}
+header nav a {font-weight:500}
+.hero-proof,.request-sample>span,.finding,.footer-demo {display:flex;align-items:center;gap:6px}
+.art .neighborhood {
+  position:absolute;inset:0;width:100%;height:100%;overflow:visible;
+  pointer-events:none;stroke:none;stroke-width:1.25
+}
+.art .storefront {position:relative}
+#hero::before {opacity:.88;background-size:44px 44px}
+.intro .lead span {text-wrap:pretty}
+.hero-proof svg,.request-sample svg {color:var(--action)}
+.kicker {border:1px solid color-mix(in srgb,var(--signal) 14%,transparent)}
+.tour {
+  position:absolute;bottom:clamp(8px,3.5svh,56px);width:100%;
+  display:flex;align-items:center;justify-content:center;
+  background:linear-gradient(90deg,transparent,var(--glass) 24% 76%,transparent);
+}
+.tour::before,.tour::after {
+  content:"";flex:1;height:1px;
+  background:linear-gradient(90deg,transparent,var(--edge));
+}
+.tour::after {transform:scaleX(-1)}
+.tour a {
+  position:relative;display:inline-flex;align-items:center;justify-content:center;
+  gap:7px;min-height:54px;padding-inline:clamp(22px,4vw,78px);
+  font-weight:500;font-size:15px;color:var(--secondary)
+}
+.tour b {font-size:23px;color:var(--brand);letter-spacing:-.035em}
+.tour a+a::before {content:"";position:absolute;left:0;height:20px;border-left:1px solid var(--edge)}
+.tour svg {width:15px;transition:translate .2s}
+.tour a:hover,.tour a:focus-visible {color:var(--action)}
+.tour a:hover svg {translate:4px 0}
+@media(min-width:961px) {
+  .stage {padding-bottom:clamp(40px,7vh,90px)}
+  .stage .intro {padding-bottom:50px}
+  .stage .art {width:min(54%,max(430px,83svh))}
+}
+@media(max-width:960px),(min-height:1100px) and (max-aspect-ratio:1/1) {
+  .tour {position:relative;bottom:auto;margin:6px auto 14px;background:none}
+  .tour a {padding-inline:14px}
+  .hero-proof {justify-content:center}
+}
+@media(max-width:660px) {
+  .tour a {flex:1;font-size:12px;padding:0 3px;gap:4px;white-space:nowrap}
+  .tour b {font-size:17px}
+  .tour::before,.tour::after,.tour svg {display:none}
+  .hero-proof {gap:4px}
+  .stage .art {margin-block:24px 10px}
+  .stage .intro .lead {text-wrap:balance}
+}
+@media(max-width:365px) {
+  .hero-proof svg {display:none}
+  .tour a {font-size:11px}
+  .tour b {font-size:15px}
+}
+
+/* 从任务到实际交付，问题、动作和结果分层展示。 */
+.request-sample {
+  margin-top:24px;max-width:21em;padding:16px 18px;
+  border:1px solid var(--line);background:var(--paper);
+  box-shadow:var(--shadow-soft);border-radius:4px 18px 18px 18px
+}
+.request-sample>span {font-size:13px;color:var(--action);font-weight:600}
+.coverage .request-sample p {margin-top:6px;min-height:3.3em;color:var(--ink);line-height:1.65;font-weight:500}
+#channels .explain {border:0;background:linear-gradient(110deg,var(--selected),var(--mist))}
+#sourceName {font-weight:600}
+#capability {line-height:1.65}
+#purposes [aria-pressed=true],#industries [aria-selected=true] {box-shadow:0 2px 8px #075ca910,0 0 0 1px #b4dafa}
+#compare {position:relative;isolation:isolate}
+#compare::before {
+  content:"";position:absolute;inset:0 -4% 0;z-index:-1;
+  background:radial-gradient(ellipse at 72% 50%,var(--sky),transparent 66%)
+}
+.day:before {background:linear-gradient(125deg,var(--glass),var(--mist));box-shadow:var(--shadow)}
+.day-task strong {display:inline-block;font-size:14px}
+.day-task div {display:grid;justify-items:start;color:var(--ink);font-weight:500}
+.day-task:hover,.day-task:focus-visible {background-color:var(--selected)}
+.moment time {font-variant-numeric:tabular-nums;letter-spacing:.03em}
+@media(min-width:961px) {
+  .day-heading span:last-child,.day-task {padding-inline:5%;gap:12px}
+  .moment p img {width:42%;aspect-ratio:1.92}
+  .day-task span {margin-right:-6px}
+  .day-task .crew {width:60px;height:60px}
+  .day-task div {text-wrap:pretty}
+  #studio .workbench {border-radius:22px}
+  #studio .desk {border-radius:16px}
+  #studio .artwork {aspect-ratio:1.5;width:clamp(114px,10.4vw,175px)}
+}
+#studio .wb-pill {color:var(--green);background:var(--green-soft)}
+#steps [aria-selected=true] .step-status {background:var(--selected);border-color:transparent}
+.step-count {font-size:13px;letter-spacing:.06em;align-self:center;color:var(--muted);margin-right:auto}
+.step-count b {font-size:17px;color:var(--action)}
+#studio .note {background:var(--mist);line-height:1.6}
+@media(max-width:960px) {
+  .request-sample,.neighborhood {display:none}
+  #compare::before {inset:0}
+  .moment .day-task {border:1px solid var(--line);background:var(--mist)}
+  .day-task div {font-size:14px}
+  .day-task strong {font-size:13px}
+  .coverage .copy p {text-wrap:balance}
+}
+@media(max-width:460px) {.step-count {display:none}}
+
+/* 诊断示例和角色对话共用相同的提问、反馈样式。 */
+.finding {margin-top:14px;font-size:14px;font-weight:600;color:var(--green)}
+.finding svg {width:18px;height:18px;padding:2px;background:var(--green-soft);border-radius:50%;color:inherit}
+[data-state=before] .finding {color:#945008}
+[data-state=before] .finding svg {background:var(--amber-soft)}
+.geo-body #geoSnippet {margin:6px 0 10px;text-wrap:pretty;max-width:none}
+.geo-body small {display:block;line-height:1.6}
+#geoCrew {background:linear-gradient(90deg,var(--mist),var(--paper))}
+#geoCrew:hover {background:var(--selected)}
+.geo-switch button {border-radius:9px}
+.geo-switch button[aria-pressed=true] {background:var(--brand);color:var(--paper);box-shadow:none}
+#squad .answer {align-items:start;gap:10px}
+.answer .crew {flex:none;width:38px;height:38px}
+.answer #answer {padding:10px 14px;background:var(--selected);border-radius:3px 14px 14px}
+#people button {border-radius:15px}
+#people button[aria-selected=true] {box-shadow:0 0 0 1px #9ccdff,var(--shadow)}
+#partners button:hover {background:var(--paper)}
+#squad .prompt {max-width:94%}
+#squad .handoff {border:none;margin-top:8px}
+@media(min-width:961px) {
+  #squad .profile {max-width:1150px;grid-template-columns:40% 55%;gap:5%}
+  #squad .bio {padding-right:2%}
+  .bio .answer {min-height:calc(3.4em + 20px)}
+  #geoChecks li {padding-inline:10px}
+  .geo-body {padding-top:20px}
+}
+@media(max-width:720px) {
+  .finding {font-size:13px;margin-top:10px}
+  .answer .crew {width:30px;height:30px}
+  .answer #answer {padding:8px 10px}
+  .geo-body small {text-wrap:pretty}
+  #squad .handoff {flex-wrap:wrap;gap:6px}
+}
+#vision .advice {border:1px solid var(--selected)}
+#vision .advice p {max-width:none;text-wrap:pretty}
+#vision [data-phase="2"] .advice {border-color:transparent;color:var(--green)}
+#vision .safety-pillars [aria-current] strong {color:var(--action)}
+#vision .post-preview img {box-shadow:var(--shadow-soft)}
+#progress i {transition:background-color .2s}
+
+/* 场景选择改变推荐，全部套餐仍可比较。 */
+.plan-picker {
+  display:inline-flex;align-self:center;margin:0 auto;gap:4px;padding:4px;
+  border:1px solid var(--line);border-radius:14px;background:var(--mist)
+}
+.plan-picker button {
+  display:flex;align-items:center;gap:7px;justify-content:center;
+  min-height:44px;min-width:132px;padding:0 14px;border-radius:10px;
+  font-weight:500;font-size:15px;color:var(--secondary)
+}
+.plan-picker button[aria-pressed=true] {background:var(--brand);color:white;box-shadow:0 3px 12px #0073eb26}
+.plan-picker button[aria-pressed=false]:hover {background:var(--paper);color:var(--action)}
+.plan-reason {margin:10px auto clamp(16px,2.8vh,30px);font-size:15px;text-wrap:balance}
+.plan-card.featured {
+  border-color:var(--brand);background:linear-gradient(145deg,var(--selected),var(--paper) 48%);
+  box-shadow:0 0 0 1px var(--brand),0 16px 38px -18px #0073eb40
+}
+.plan-card.featured::before {
+  content:"";position:absolute;inset:0 0 auto;height:4px;
+  background:var(--brand)
+}
+.plan-card.featured .intent::before {content:"✓";margin-right:4px}
+.plan-card .price {font-variant-numeric:tabular-nums}
+.plan-card .price small {font-weight:500;color:var(--secondary)}
+.pricing-note {display:flex;justify-content:center;align-items:center;gap:14px;flex-wrap:wrap}
+.pricing-note .textlink {margin:0;display:inline-flex;align-items:center;min-height:36px}
+.faq-list details {background:var(--paper);border-color:transparent;border-bottom-color:var(--line);border-radius:0}
+.faq-list details[open] {border-radius:14px;background:var(--mist);border-color:var(--line)}
+.faq-list {gap:3px}
+.faq-list summary:hover {color:var(--action)}
+.faq-list p {max-width:44em}
+.footer-brand .footer-demo {font-size:14px;font-weight:600;width:fit-content;min-height:44px;margin-top:8px}
+.site-footer {background:linear-gradient(var(--paper),var(--mist))}
+@media(max-width:960px) {
+  .plan-picker {width:min(100%,440px)}
+  .plan-picker button {flex:1;min-width:0;gap:4px;padding:0 3px;font-size:14px}
+  .plan-reason {max-width:32em;margin:8px auto 12px;font-size:14px}
+  .pricing-note {column-gap:12px;row-gap:0}
+  .pricing-note span {width:100%}
+  #pricing .plan-card.featured::before {height:3px}
+  .footer-brand .footer-demo {display:none}
+}
+@media(max-width:540px) {
+  #pricing {padding-block:16px}
+  .plan-cards {gap:10px}
+  .plan-card .plan-head {padding-block:10px 8px}
+  .plan-card .perks {padding-bottom:10px}
+  .plan-card .perks small {margin-top:6px}
+  .plan-reason {min-height:3em;line-height:1.5}
+  #pricing .pricing-note a {min-height:44px}
+  .tour {margin-bottom:8px}
+}
+@media(max-width:370px) {
+  .plan-picker svg {display:none}
+  .plan-picker button {font-size:13px}
+}
+@media(min-width:961px) and (max-height:850px) {
+  #pricing {padding-block:16px}
+  .plan-reason {margin-block:6px 14px}
+  .plan-features {padding-block:12px}
+  .pricing-note {margin-top:10px}
+  .plan-head p {padding-bottom:12px}
+  .geo-body {padding-block:16px}
+}
+
+@media(min-width:961px) {
+  .coverage .copy h2 {font-size:clamp(31px,2.96vw,44px)}
+  .pricing-note {margin-top:12px}
+  .geo-body p {font-size:16px}
+  .plan-reason {font-size:16px}
+  .hero-proof {font-size:14px}
+}
+@media(min-width:1200px) and (min-height:820px) {
+  .plan-features li,.advice p {font-size:15px}
+  .geo-body #geoSnippet {font-size:16px}
+  .bio p,#squad .answer,#squad .prompt {font-size:16px}
+  .faq-list summary {font-size:17px}
+  .coverage .copy>p {font-size:17px}
+}
+@media(min-width:961px) and (max-height:800px) {
+  #pricing .plan-features li+li {margin-top:9px}
+  #pricing .plan-head .price {margin-block:6px}
+  #pricing .plan-card {padding-block:16px 14px}
+}
+@media(max-width:385px) {
+  #channels .copy h2 {font-size:22px}
+  .plan-card .plan-head p {text-wrap:pretty}
+  .plan-picker button {font-size:13px}
+}

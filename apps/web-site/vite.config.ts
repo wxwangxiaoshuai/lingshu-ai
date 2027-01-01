@@ -1,3 +1,7 @@
+import react from '@vitejs/plugin-react';
+import { renderToString } from 'react-dom/server';
+import { createElement } from 'react';
+import { App } from './src/App';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, loadEnv, type Plugin } from 'vite';
@@ -21,13 +25,14 @@ function merchantOriginPlugin(): Plugin {
       resolvedOrigin = resolveMerchantAppOrigin(raw);
     },
     transformIndexHtml(html) {
-      return injectMerchantOrigin(html, resolvedOrigin);
+      const markup = renderToString(createElement(App, { origin: resolvedOrigin }));
+      return injectMerchantOrigin(html, resolvedOrigin).replace('<!--website-->', () => markup);
     },
   };
 }
 
 export default defineConfig({
-  plugins: [merchantOriginPlugin()],
+  plugins: [react(), merchantOriginPlugin()],
   server: {
     host: true,
     port: 5175,

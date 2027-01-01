@@ -35,9 +35,13 @@ COPY packages/core-domains/package.json packages/core-domains/package.json
 COPY packages/ui/package.json packages/ui/package.json
 
 RUN --mount=type=cache,id=lingshu-pnpm-store,target=/pnpm/store \
-    pnpm install --frozen-lockfile --ignore-scripts --filter @lingshu/web-site...
+    pnpm install --frozen-lockfile --ignore-scripts --filter . --filter @lingshu/web-site...
 
-# 仅拷贝官网源码及 @lingshu/ui 自托管字体目录，避免触发无关包编译
+# 预渲染时 Node 需要加载共享按钮的编译产物。只构建按钮与其样式工具，避免引入其他业务模块。
+COPY packages/ui/tsconfig.json ./packages/ui/tsconfig.json
+COPY packages/ui/src/button.tsx ./packages/ui/src/button.tsx
+COPY packages/ui/src/utils/cn.ts ./packages/ui/src/utils/cn.ts
+RUN pnpm --filter @lingshu/ui build
 COPY packages/ui/src/fonts/harmonyos-sans-sc ./packages/ui/src/fonts/harmonyos-sans-sc
 COPY apps/web-site ./apps/web-site
 

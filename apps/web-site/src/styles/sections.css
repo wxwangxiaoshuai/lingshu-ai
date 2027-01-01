@@ -14,7 +14,7 @@
 .wb-pill i {width:7px;height:7px;border-radius:50%;background:var(--accent)}
 
 .demo {position:relative;display:grid;grid-template-columns:39% 57%;gap:4%;padding:24px 30px;align-items:stretch;
-  background:radial-gradient(ellipse at 95% 100%,#c6faf4,transparent 42%),linear-gradient(120deg,#f9fcff,#e5f3ff)}
+  background:linear-gradient(120deg,var(--mist),var(--selected))}
 .brief {display:flex;flex-direction:column}
 .goal-bubble {background:white;border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin-bottom:22px}
 .goal-bubble span {display:inline-block}
@@ -25,20 +25,20 @@
 #steps {display:grid;position:relative;gap:4px}
 #steps:before {content:"";position:absolute;inset:24px auto 24px 23px;width:1.5px;background:#b7d9fb}
 #steps button {position:relative;display:flex;align-items:center;gap:14px;padding:10px 12px 10px 0;text-align:left;color:var(--secondary);border-radius:10px}
-#steps canvas {width:46px;height:46px;border-radius:50%;background:white;border:1.5px solid var(--edge);padding:2px;position:relative;z-index:1;flex:none}
+#steps .crew {width:46px;height:46px;border-radius:50%;background:white;border:1.5px solid var(--edge);padding:2px;position:relative;z-index:1;flex:none}
 #steps .step-text {display:flex;flex-direction:column;gap:2px}
 #steps .step-title {font-size:15px;font-weight:600;color:var(--ink)}
 #steps small {display:block;font-size:12px;font-weight:400;color:var(--muted)}
 #steps .step-status {margin-left:auto;font-size:12px;font-weight:600;padding:3px 8px;border-radius:999px;background:rgb(255 255 255 / .75);color:var(--muted);border:1px solid var(--line)}
 #steps [aria-selected=true] .step-title,#steps button:hover .step-title {color:var(--action)}
-#steps [aria-selected=true] canvas {border-color:var(--signal);box-shadow:0 0 0 4px #0085ff1c}
+#steps [aria-selected=true] .crew {border-color:var(--signal);box-shadow:0 0 0 4px #0085ff1c}
 #steps [aria-selected=true] .step-status {background:var(--selected);color:var(--action);border-color:#9ecbfb}
 #steps [data-done="true"] .step-status {background:var(--green-soft);color:var(--green);border-color:#bcead8}
 
 .desk,.sheet {border-radius:12px;background:white;padding:24px 26px;border:1px solid var(--line);box-shadow:var(--shadow-soft)}
 .desk {display:flex;flex-direction:column;min-height:382px;position:relative}
 .by {gap:12px;padding-bottom:14px;border-bottom:1px solid var(--line)}
-.by canvas {width:46px;height:46px}
+.by .crew {width:46px;height:46px}
 .by strong {display:block;font-size:15px;color:var(--ink)}
 .by small {display:block;font-size:12px}
 .channel-badge {margin-left:auto;font-size:12px;font-weight:600;color:var(--action);background:var(--selected);padding:4px 10px;border-radius:999px;white-space:nowrap}
@@ -46,10 +46,8 @@
 #delivery {margin:14px 0;flex:1;display:flex;flex-direction:column;justify-content:space-between}
 .headline {display:flex;align-items:center;justify-content:space-between;gap:14px;margin-bottom:14px}
 .headline h3 {font-size:clamp(18px,1.45vw,21px);line-height:1.45;letter-spacing:-.02em}
-.draft .headline {padding:12px 16px;background:linear-gradient(110deg,var(--mist),var(--selected) 65%,#dffaf6);border:1px solid #d5e8fb;border-radius:10px}
-.artwork {position:relative;flex:none;display:grid;place-items:center;width:54px;aspect-ratio:1;border-radius:12px;background:white;border:1px solid var(--line);color:var(--action)}
-.artwork svg {width:68%;height:68%;stroke-width:2.1px}
-.artwork svg path {fill:#0085ff0c}
+.draft .headline {border:1px solid var(--selected);border-radius:10px}
+.artwork {flex:none}
 #delivery:not(.draft) .artwork {display:none}
 #delivery>p {font-size:15px;line-height:1.8;color:var(--secondary)}
 
@@ -78,7 +76,7 @@
 
 
 /* 用统一的街区模型展示门店，切换前后保留同一位置。 */
-.geo-band {position:relative;isolation:isolate;background:linear-gradient(white,#fff0 18% 78%,white),radial-gradient(ellipse at 100% 46%,#c1fbf2,transparent 52%),linear-gradient(115deg,#f6fbff,#d7efff)}
+.geo-band {position:relative;isolation:isolate;background:linear-gradient(var(--paper),var(--mist) 25% 75%,var(--paper))}
 .geo-grid {position:relative;z-index:1}
 .geo-grid {display:grid;grid-template-columns:39% 55%;grid-template-rows:1fr auto auto 1fr;column-gap:6%;text-align:left}
 .geo-grid .copy {grid-area:2/1}
@@ -91,7 +89,7 @@
 .geo-actions {grid-area:3/1;display:grid;justify-items:start;gap:12px;margin-top:26px}
 .geo-card {grid-area:1/2/5;align-self:center;overflow:hidden;border-radius:20px;background:white;box-shadow:0 26px 62px -21px #0668b63d,0 0 0 5px #ffffff73}
 .street {position:relative;isolation:isolate;overflow:hidden;height:clamp(198px,16vw,240px);background:#c9e7ff}
-.district {position:absolute;inset:0;background:url("district.svg") center / cover;transition:filter .4s}
+.district {position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transition:filter .4s}
 [data-state="before"] .district {filter:saturate(.28) brightness(1.03)}
 .geo-switch {display:flex;position:absolute;z-index:2;left:18px;bottom:16px;gap:2px;background:#fffffff5;padding:4px;border-radius:11px;box-shadow:0 2px 10px #00438518}
 .geo-switch button {font-size:14px;font-weight:600;min-height:42px;padding:7px 14px;border-radius:7px;color:var(--secondary)}
@@ -112,7 +110,7 @@
 #geoChecks li:before {content:"✓";display:grid;place-items:center;border-radius:50%;width:18px;height:18px;font-weight:600;color:var(--green);background:var(--green-soft)}
 [data-state=before] #geoChecks li:before {content:"?";background:var(--amber-soft);color:#a35600}
 #geoCrew {display:flex;align-items:center;gap:10px;border-top:1px solid var(--line);padding:10px 30px;font-size:14px;font-weight:600;color:var(--action)}
-#geoCrew canvas {width:38px;height:38px}
+#geoCrew .crew {width:38px;height:38px}
 #geoCrew svg {margin-left:auto;transition:transform .25s}
 #geoCrew:hover svg {transform:translateX(5px)}
 #geoCrew:focus-visible {outline-offset:-4px}
@@ -130,7 +128,7 @@
 .platform:before {inset:7% 3%;border:1px dashed #8bc1fe}
 .platform:after {inset:18% 11%;border:2px solid white;background:radial-gradient(ellipse,#53b0ec4d,#d2f3ff 55%,#f7fbff);box-shadow:0 2px 5px #0085ff57,0 0 10px white}
 .platform i {inset:46% 27% 10%;background:#088ae0;filter:blur(17px)}
-#face {position:relative;width:74%;max-width:300px;aspect-ratio:1;vertical-align:middle}
+#face {position:relative;width:64%;height:auto;max-width:274px;aspect-ratio:1;vertical-align:middle}
 
 .role-group-tag {display:inline-block;font-size:12px;font-weight:600;padding:3px 9px;border-radius:999px;background:var(--selected);color:var(--action)}
 .bio h3 {font-size:30px;margin:8px 0 10px}
@@ -143,25 +141,20 @@
 #partners {flex-wrap:wrap;gap:2px 16px}
 #partners button {gap:4px;color:var(--action);min-height:44px;font-weight:600}
 #partners button:hover {text-decoration:underline}
-#partners canvas {width:30px;height:30px}
+#partners .crew {width:30px;height:30px}
 #people {display:grid;order:1;grid-template-columns:repeat(8,1fr);margin-top:clamp(24px,calc(15vh - 90px),74px)}
 #people button {display:grid;isolation:isolate;justify-items:center;gap:8px;position:relative;padding:10px 0}
-#people button+button:before {content:"";position:absolute;inset:18% auto 18% 0;width:1px;background:linear-gradient(transparent,#cde2fa,transparent)}
-#people canvas {width:62px;height:62px;transition:transform .24s;filter:drop-shadow(0 5px 6px #1258aa21)}
+#people .crew {width:62px;height:62px;transition:transform .24s;filter:drop-shadow(0 5px 6px #1258aa21)}
 #people .person-info {display:grid;gap:1px}
 .person-name {font-size:15px;font-weight:600}
 .person-duty {font-size:13px;color:var(--muted)}
-#people [aria-selected=true]:after {content:"";position:absolute;z-index:-1;top:44%;width:76px;height:20px;background:#d8f7ff;border-radius:50%;box-shadow:0 0 0 1px white,0 2px 0 1px #86d2ff,0 3px 12px #0085ff78,inset 0 1px 9px #28b6ff75}
-#people [aria-selected=true]:after {animation:activate .35s ease-out}
-@keyframes activate {from {opacity:0;transform:scale(.65)}}
-#people button:hover canvas,#people [aria-selected=true] canvas {transform:translateY(-5px)}
+#people button:hover .crew,#people [aria-selected=true] .crew {transform:translateY(-5px)}
 #people [aria-selected=true] .person-name {color:var(--action)}
 /* 高屏让演示内容本身占据更多画面。员工、交付物和咨询示例维持同一阅读顺序。 */
 @media(min-width:1400px) and (min-height:1030px) {
-  .desk .by canvas,#steps canvas {width:54px;height:54px}
+  .desk .by .crew,#steps .crew {width:54px;height:54px}
   .demo #steps:before {left:31px}
   #steps .step-title,.by strong {font-size:17px}
-  .draft .headline {padding:18px 22px}
   .headline h3 {font-size:23px}
   #delivery>p {max-width:36em}
   .note {font-size:15px;padding:14px}
@@ -190,7 +183,6 @@
 @media(max-width:1100px) {
   .demo {grid-template-columns:40% 57%;gap:3%;padding:22px}
   .geo-grid {grid-template-columns:38% 57%;column-gap:5%}
-  #industries {gap:6px 16px}
   .bio p,.answer {font-size:14px;text-wrap:balance}
 }
 @media(max-width:960px) {
@@ -199,7 +191,7 @@
   .demo {grid-template-columns:1fr;gap:12px;padding:16px}
   .wb-chrome {padding:8px 14px}
   .goal-bubble span {display:inline}
-  .wb-dots,.rail-label,.goal-bubble small,#steps:before,#steps canvas,#steps small,#steps .step-status {display:none}
+  .wb-dots,.rail-label,.goal-bubble small,#steps:before,#steps .crew,#steps small,#steps .step-status {display:none}
   .goal-bubble {margin-bottom:12px;background:none;border:none;padding:0}
   .goal-bubble h3 {font-size:17px}
   #steps {grid-template-columns:repeat(3,1fr);gap:6px}
@@ -221,8 +213,7 @@
   .profile {grid-template-columns:34% 63%;gap:3%;min-height:0}
   #people {order:0;grid-template-columns:repeat(4,1fr);margin:0 0 28px}
   #people button {gap:4px;padding:8px 0}
-  #people canvas {width:48px;height:48px}
-  #people [aria-selected=true]:after {width:56px;height:15px;top:51%}
+  #people .crew {width:48px;height:48px}
   #people .person-duty {display:none}
   .person-name {font-size:13px}
 }
@@ -233,18 +224,16 @@
   .wb-title svg {width:18px}
   .desk {padding:14px}
   .by {gap:8px;padding-bottom:10px}
-  .by canvas {width:36px;height:36px}
+  .by .crew {width:36px;height:36px}
   .by small,.channel-badge {font-size:12px}
   .channel-badge {padding:3px 7px}
   .demo {padding:12px}
   .goal-bubble h3 {font-size:15px}
   #delivery {margin:12px 0}
-  .draft .headline {padding:10px 12px}
   .headline {gap:8px;margin-bottom:10px}
   .headline h3 {font-size:16px}
   #delivery>p {font-size:14px}
   .note {padding:8px}
-  .artwork {width:44px}
   .desk-bar {padding-top:12px;justify-content:space-between}
   .desk-bar .btn {font-size:13px;padding-inline:10px}
   #graph {padding:12px}
@@ -269,16 +258,15 @@
   .bio h3 {font-size:23px;margin:10px 0 32px}
   .prompt {margin:12px 0;font-size:14px}
   #people {margin-bottom:26px}
-  #people canvas {width:42px;height:42px}
-  #people [aria-selected=true]:after {top:49%}
+  #people .crew {width:42px;height:42px}
   .person-name {font-size:12px}
   .handoff {gap:8px;align-items:flex-start;line-height:42px;font-size:12px}
   #partners {gap:0 9px}
-  #partners canvas {width:22px;height:22px}
+  #partners .crew {width:22px;height:22px}
 }
 @media(max-width:360px) {
   .engines {gap:12px}
-  .wb-pill,.artwork {display:none}
+  .wb-pill {display:none}
   .goal-bubble span {display:inline-block}
   .portrait {width:100px}
   .bio h3 {font-size:21px}

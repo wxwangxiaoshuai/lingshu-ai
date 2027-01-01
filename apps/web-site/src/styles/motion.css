@@ -14,19 +14,11 @@
 .day.connected .moment:nth-child(3) time:after {animation-delay:.22s}
 @keyframes connect {from {transform:scaleY(.15);background:#0085ff}}
 .day-task:active,.desk-bar button:active {transform:scale(.985)}
-/* 滑动下划线永远定位于真实 tab，不依靠固定字宽。 */
-#industries[data-ready] button[aria-selected=true] {border-bottom-color:transparent}
-#industries[data-ready]:after {
-  content:"";position:absolute;pointer-events:none;left:0;top:0;
-  transform:translate(var(--tab-x),var(--tab-y));width:var(--tab-size);height:3px;border-radius:3px;
-  background:var(--signal);box-shadow:0 2px 9px #0085ff57;
-  transition:transform .33s cubic-bezier(.2,.8,.2,1)
-}
 .workbench {isolation:isolate;border-color:#cbdff4;box-shadow:0 20px 54px -20px #0769c12e,0 0 0 5px #eaf6ff91}
 .goal-bubble {box-shadow:0 12px 20px -22px #156aba}
 #steps button {min-height:44px}
 #steps button[aria-selected=true] {background:#ffffff85}
-#steps [aria-selected=true] canvas {box-shadow:0 0 0 4px #0085ff26,0 5px 14px #0073eb2b}
+#steps [aria-selected=true] .crew {box-shadow:0 0 0 4px #0085ff26,0 5px 14px #0073eb2b}
 .dispatch,.relay {position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none;stroke:none}
 .dispatch path,.relay path {stroke:#62b4fa;stroke-width:1.5;stroke-linecap:round;opacity:.52}
 .dispatch path:nth-child(2),.relay path:nth-child(2) {stroke-width:3px;stroke:#0085ff;filter:drop-shadow(0 0 4px #00daff);opacity:0}
@@ -75,24 +67,12 @@
 #people button {border-radius:12px}
 .sheet[data-phase="2"] .source span {color:var(--green)}
 #progress i {transition:background-color .23s}
-.capacity {position:absolute;width:min(39%,128px);aspect-ratio:128/74;right:-4px;top:17px;z-index:-1;pointer-events:none;opacity:.92}
-.capacity i {position:absolute;inset:0;background:url("capacity.svg") 0 50% / 100% auto no-repeat;transition:transform .32s}
-.capacity i:nth-child(2) {bottom:33%;top:-33%}
-.capacity i:nth-child(3) {bottom:66%;top:-66%}
-.plan-card:is(:hover,:focus-within) .capacity i:nth-child(2) {transform:translateY(-4px)}
-.plan-card:is(:hover,:focus-within) .capacity i:nth-child(3) {transform:translateY(-8px)}
 .faq-list summary:after {transition:background-size .22s,transform .25s}
 .faq-list [open] summary:after {transform:rotate(180deg)}
-.closing:after {transform-origin:right bottom}
-.closing.lit:after {animation:starlight 1.15s ease-out}
-@keyframes starlight {from {opacity:.35;transform:translate(24px,9px)}}
 @media(max-width:960px) {
   .passage {height:90px}
-  #industries[data-ready]:after {transition-duration:.22s}
   #steps button[aria-selected=true] {background:white}
   #people {margin-top:0;margin-bottom:44px}
-  .capacity {display:none}
-  #people button+button:nth-child(5):before {display:none}
   .geo-switch button {min-height:40px}
 }
 @media(max-width:540px) {
@@ -125,6 +105,11 @@
     }
   }
 }
+@media (min-width:961px) and (prefers-reduced-motion:no-preference) {
+  .plan-art {transition:translate .32s ease-out}
+  .plan-card:is(:hover,:focus-within) .plan-art {translate:0 -4px}
+  .day-task:focus-visible .crew {transform:translateY(-3px)}
+}
 @media(prefers-reduced-motion:reduce) {
-  .passage .particle,.passage .aura {display:none}
+  .passage .particle,.passage .aura,.passage .stream {display:none}
 }

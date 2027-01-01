@@ -1,0 +1,115 @@
+/* 统一任务切换、行业切换、员工切换的选中反馈。 */
+#purposes, #industries {
+  border: 0;
+  gap: 4px;
+  padding: 4px;
+  background: var(--mist);
+  border-radius: 14px;
+}
+#purposes button, #industries button {
+  flex: 1;
+  margin: 0;
+  border: 0;
+  white-space: nowrap;
+  border-radius: 10px;
+}
+#purposes [aria-pressed=true], #industries [aria-selected=true], #people [aria-selected=true] {
+  background: var(--paper);
+  color: var(--action);
+  box-shadow: 0 0 0 1px var(--line), var(--shadow-soft);
+}
+#purposes button:hover, #industries button:hover, #people button:hover {
+  background-color: var(--selected);
+}
+#channels .network {
+  padding: clamp(16px, 2vw, 32px);
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  background: var(--glass);
+  box-shadow: var(--shadow);
+}
+#channels .explain {
+  background: var(--mist);
+  border: 1px solid var(--selected);
+}
+.channel-links span::before {
+  content: "";
+  position: absolute;
+  inset: -16%;
+  border: 1px dashed var(--signal);
+  opacity: .45;
+  border-radius: 50%;
+}
+.moment p {
+  display: flex;
+  align-items: center;
+  text-align: left;
+  gap: clamp(12px, 1.6vw, 24px);
+  text-wrap: balance;
+}
+.moment p img {
+  flex: none;
+  width: 38%;
+  height: auto;
+  aspect-ratio: 1.8;
+  object-fit: cover;
+  border-radius: 12px;
+}
+.day-heading span:first-child { text-align: left }
+#studio .draft .headline {
+  background: var(--mist);
+  padding: 8px;
+  padding-inline-end: 16px;
+  justify-content: start;
+}
+#studio .artwork {
+  order: -1;
+  width: clamp(80px, 8vw, 132px);
+  height: auto;
+  aspect-ratio: 1.32;
+  object-fit: cover;
+  border: 0;
+  border-radius: 8px;
+}
+#squad .team-offer {
+  order: 2;
+  display: inline-flex;
+  align-items: center;
+  align-self: center;
+  gap: 6px;
+  margin-top: 18px;
+  min-height: 44px;
+  font-size: 15px;
+  font-weight: 600;
+}
+#people { gap: 6px; margin-top: clamp(14px, 3vh, 40px) }
+#squad .crew { object-fit: contain }
+#face { filter: drop-shadow(0 14px 14px color-mix(in srgb, var(--brand) 20%, transparent)) }
+@media (max-width: 1100px) {
+  #purposes button { padding-inline: 3px }
+}
+@media (max-width: 960px) {
+  #channels .network { padding: 14px }
+  #industries { display: grid; grid-template-columns: repeat(3, 1fr) }
+  #industries button { width: auto; padding-inline: 0 }
+  #people { margin-top: 0 }
+  #squad .team-offer { margin-top: 10px }
+}
+@media (max-width: 780px) {
+  .moment p img { width: 29%; border-radius: 8px }
+  .day .moment { --gutter: 12px }
+  .day .moment .day-task { padding-block: 13px }
+}
+@media (max-width: 720px) {
+  #channels .network { padding: 0; background: none; box-shadow: none; border: none }
+  #purposes { background: var(--paper); border: 1px solid var(--line) }
+  #purposes [aria-pressed=true] { background: var(--selected); box-shadow: none }
+  #studio .artwork { width: 26%; aspect-ratio: 1 }
+  #studio .draft .headline { padding: 6px 10px 6px 6px }
+  #studio.wrap { width: 94% }
+  #studio .demo-hint { text-wrap: balance }
+  .moment p { text-wrap: pretty }
+}
+@media (min-width: 721px) and (max-width: 960px) {
+  #industries { grid-template-columns: repeat(9, 1fr) }
+}

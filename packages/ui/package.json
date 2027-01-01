@@ -10,6 +10,7 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./button": { "types": "./dist/button.d.ts", "import": "./dist/button.js" },
     "./tokens.css": "./src/tokens.css",
     "./fonts/harmonyos-sans-sc.css": "./src/fonts/harmonyos-sans-sc/harmonyos-sans-sc.css"
   },

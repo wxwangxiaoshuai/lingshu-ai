@@ -1,49 +1,98 @@
-/* 舞台尺寸随首页双栏布局，球体和品牌图形共用 900 × 760 坐标。 */
-.art .sculpture {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  isolation: isolate;
+/* 首屏保留白色画布，让日景图的白边自然融入浅蓝底色。 */
+#hero {
+  overflow: hidden;
+  background: radial-gradient(ellipse at 75% 62%, var(--selected), transparent 55%),
+    linear-gradient(var(--paper) 12%, var(--mist) 88%, var(--paper));
 }
-.art .sculpture::before {
+.art {
+  position: absolute;
+  right: -2%;
+  width: min(54%, max(480px, 88svh));
+  height: auto;
+}
+.intro .secondary svg {
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+}
+.evening {
+  position: absolute;
+  z-index: -1;
+  inset: auto 0 0 auto;
+  width: 60%;
+  height: 100%;
+  object-fit: cover;
+  mask-image: linear-gradient(to right, transparent 6%, black 36%);
+}
+@media (min-width: 721px) {
+  .closing p, .closing h2 { max-width: 50% }
+}
+@media (max-width: 960px) {
+  .art {
+    position: relative;
+    right: auto;
+    width: min(96%, 480px);
+    margin-block: 28px;
+  }
+  .evening { width: 52% }
+}
+@media (max-width: 720px) {
+  .outro .closing { padding: 28px 6% 43% }
+  .evening {
+    width: 100%;
+    height: auto;
+    mask-image: linear-gradient(transparent, black 23%);
+  }
+  .closing .actions { flex-wrap: wrap }
+}
+@media (max-width: 420px) {
+  .stage .intro .lead { font-size: 14px }
+  .intro .actions { gap: 8px }
+}
+
+/* 搜店问题与诊断建议共用门店坐标，插图缩放时不遮挡主行动。 */
+#hero { position: relative; isolation: isolate }
+#hero::before {
   content: "";
   position: absolute;
-  inset: 80% 15% 4%;
-  background: radial-gradient(ellipse, #005bd83d, #0073eb16 42%, transparent 70%);
-  filter: blur(8px);
+  inset: 0;
+  z-index: -1;
+  background-image: linear-gradient(var(--line) 1px, transparent 1px),
+    linear-gradient(90deg, var(--line) 1px, transparent 1px);
+  background-size: 52px 52px;
+  mask-image: radial-gradient(ellipse 46% 69% at 77% 51%, black, transparent);
 }
-.art .sculpture canvas { position: absolute; inset: 0; width: 100%; height: 100% }
-.art .hub {
-  display: grid;
-  place-items: center;
+.storefront { display: block; width: 100%; height: auto; mix-blend-mode: multiply }
+.signal {
   position: absolute;
-  width: 24%;
-  aspect-ratio: 1;
-  left: 50%;
-  top: 43%;
-  border: 0;
-  background: none;
-  box-shadow: none;
-  backdrop-filter: none;
-  transform: translate(-50%,-50%);
-  filter: drop-shadow(0 2px 0 white) drop-shadow(0 8px 12px #0085ff30);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  border: 1px solid var(--paper);
+  border-radius: 16px;
+  background: var(--glass);
+  box-shadow: 0 12px 36px -12px color-mix(in srgb, var(--pressed) 32%, transparent),
+    0 0 0 1px var(--selected);
+  backdrop-filter: blur(16px);
+  font-weight: 500;
+  font-size: clamp(13px, 1.06vw, 16px);
 }
-.art .hub svg { display: block; width: 100%; height: 100%; stroke: none }
-.art #motion {
-  position: absolute;
-  right: 7%;
-  bottom: 8%;
-  width: 44px;
-  height: 44px;
-  color: var(--secondary);
-  background: #ffffffbf;
-  border: 1px solid #ffffff;
-  border-radius: 50%;
-  line-height: 0;
-  box-shadow: 0 6px 20px #0054af12;
+.query { left: 0; top: 11%; border-bottom-right-radius: 4px }
+.query svg, .response strong { color: var(--action) }
+.response { right: -1%; bottom: 12%; border-bottom-left-radius: 4px }
+.response span { display: block; color: var(--secondary); font-size: .92em }
+@media (max-width: 1100px) {
+  .signal { padding: 9px 12px; gap: 6px }
+  .response img { width: 38px; height: auto }
+  .query { top: 6%; left: -2% }
 }
-.art #motion:hover { color: var(--action); background: white }
-.art #motion:focus-visible { outline: 3px solid var(--signal); outline-offset: 3px }
-@media (max-width: 820px) {
-  .art #motion { right: 9%; bottom: 5% }
+@media (max-width: 960px) {
+  #hero::before { mask-image: radial-gradient(ellipse 85% 40% at 50% 75%, black, transparent) }
+}
+@media (max-width: 540px) {
+  .signal { font-size: 12px; padding: 7px 9px; border-radius: 10px }
+  .query { top: 17%; left: -2%; max-width: 40%; text-wrap: balance }
+  .response { right: -2%; bottom: 3% }
+  .response img { width: 32px }
+  .response span { font-size: 12px }
 }

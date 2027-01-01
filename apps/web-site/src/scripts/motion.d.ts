@@ -1,1 +1,1 @@
-export function initMotion(): void;
+export function initMotion(): () => void;

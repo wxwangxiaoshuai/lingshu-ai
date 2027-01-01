@@ -67,29 +67,24 @@ nav [aria-current] {color:var(--action);font-weight:600}
 #menu {display:none}
 
 /* 1. Hero 首屏 */
-#hero {overflow:hidden;background:radial-gradient(ellipse at 78% 42%,white,transparent 38%),
-  radial-gradient(ellipse at 94% 78%,var(--glow),transparent 27%),
-  radial-gradient(ellipse at 78% 44%,#c6e7ff,transparent 60%),linear-gradient(115deg,white 10%,var(--mist) 48%,var(--sky))}
 .stage {display:flex;align-items:center;position:relative;min-height:var(--page)}
 .intro {position:relative;z-index:1;width:50%;padding:52px 0}
 .kicker,.eyebrow {font-size:13px;color:var(--action);font-weight:600;letter-spacing:.06em;gap:8px}
-.kicker {display:inline-flex;padding:6px 12px;border-radius:999px;background:rgb(255 255 255 / .82);border:1px solid var(--line)}
+.kicker {display:inline-flex;padding:6px 12px;border-radius:999px;background:var(--selected)}
 .kicker svg {width:17px;height:17px;color:var(--signal)}
-h1 {font-size:clamp(48px,5.2vw,78px);line-height:1.15;letter-spacing:-.05em;margin:20px 0}
+h1 {font-size:clamp(48px,5.2vw,78px);line-height:1.2;letter-spacing:-.04em;margin:22px 0}
 em {font-style:normal;color:var(--brand)}
-.intro .example {font-size:clamp(18px,1.4vw,21px);color:var(--ink);margin:0 0 10px -.42em;font-weight:600}
-.intro .lead {text-wrap:pretty;font-size:clamp(15px,1.15vw,17px);max-width:27em;line-height:1.8}
+.intro .lead {text-wrap:pretty;font-size:clamp(16px,1.32vw,19px);max-width:27em;line-height:1.8}
 .intro .actions {margin-top:28px;gap:14px;flex-wrap:wrap}
 .intro .btn,#discover .btn,.closing .btn {height:50px;font-size:16px;padding-inline:24px}
 .intro .primary {box-shadow:0 8px 22px -10px #0073eb99}
 .hero-proof {display:block;margin-top:14px}
-.art {width:58%;position:absolute;right:-6%;aspect-ratio:900/760}
 
-.keep,.intro .lead span {white-space:nowrap}
+.keep {white-space:nowrap}
 .intro .lead span {display:block}
 /* 通用板块排版 */
 small {color:var(--muted);font-size:13px}
-.block {min-height:var(--page);padding-block:clamp(20px,calc(12vh - 64px),72px);text-align:center}
+.block {min-height:min(var(--page),900px);padding-block:clamp(20px,calc(12vh - 64px),72px);text-align:center}
 #compare,#studio,#pricing {display:flex;flex-direction:column;justify-content:center}
 .section-sub {max-width:42em;margin:0 auto 30px;font-size:16px;color:var(--secondary)}
 .eyebrow {justify-content:center;letter-spacing:.1em}
@@ -103,7 +98,7 @@ small {color:var(--muted);font-size:13px}
 /* 三个时段同轴阅读，每次比较都能看到具体交付和负责人。 */
 #compare .section-sub {margin-bottom:0}
 .day {position:relative;isolation:isolate;width:100%;margin:clamp(22px,3.8vh,60px) auto 0;max-width:1090px}
-.day:before {position:absolute;content:"";inset:0 0 0 47%;background:radial-gradient(ellipse at top right,#d6f8f5,transparent 55%),linear-gradient(115deg,#e9f5ff,#f6fcff);z-index:-1;border:1px solid #d4ebff;border-radius:22px}
+.day:before {position:absolute;content:"";inset:0 0 0 47%;background:linear-gradient(120deg,var(--selected),var(--mist));z-index:-1;border:1px solid #d4ebff;border-radius:22px}
 .day-heading,.moment {display:grid;grid-template-columns:38% 9% 53%;align-items:center}
 .day-heading {font-size:17px;color:var(--secondary);font-weight:600;height:68px}
 .day-heading span:first-child,.moment p {text-align:right;padding-right:8%}
@@ -124,18 +119,14 @@ small {color:var(--muted);font-size:13px}
 .day-task svg {color:var(--action);transition:transform .24s}
 .day-task:hover svg,.day-task:focus-visible svg {transform:translateX(4px)}
 .day-task:hover,.day-task:focus-visible {background-color:#dcefff}
-.day-task canvas {transition:transform .24s}
-.day-task:hover canvas {transform:translateY(-3px)}
-.moment canvas {width:54px;height:54px;flex:none;filter:drop-shadow(0 5px 6px #397fb628)}
+.day-task .crew {transition:transform .24s}
+.day-task:hover .crew {transform:translateY(-3px)}
+.moment .crew {width:54px;height:54px;flex:none;filter:drop-shadow(0 5px 6px #397fb628)}
 .moment strong {display:block;color:var(--action);font-size:13px;margin-bottom:4px}
 
-/* 以远景星球与首屏呼应。 */
+/* 用同一家门店的夜景呼应首屏。 */
 .closing {position:relative;isolation:isolate;overflow:hidden;padding:clamp(28px,calc(10vh - 46px),72px) clamp(38px,5vw,72px);border-radius:24px;color:white;
-  background:radial-gradient(ellipse at 74% 90%,#005aca,transparent 56%),linear-gradient(110deg,#071831,#092655 70%,#074483)}
-.closing:before,.closing:after {content:"";position:absolute;z-index:-1;pointer-events:none}
-.closing:before {width:94%;aspect-ratio:1;left:47%;top:44%;border-radius:50%;background:radial-gradient(circle at 30% 0,#0851ad,transparent 24%),#061b40;
-  box-shadow:0 -1px 0 1px white,0 -3px 10px #c1fffd,0 -8px 18px #38f6fc,0 -20px 60px #0085ff,inset 0 11px 23px #12dafa,inset 0 24px 80px #0073eb}
-.closing:after {inset:0;background:url("horizon.svg") right center / auto 100% no-repeat}
+  background:var(--ink)}
 .closing h2 {margin:0 0 14px;font-size:clamp(30px,3vw,44px)}
 .closing h2 span {color:inherit}
 .closing p,.closing small {color:#c5dcf5}
@@ -155,7 +146,6 @@ small {color:var(--muted);font-size:13px}
 @media(max-width:1100px) {
   .wrap {width:92%}
   .intro {width:53%}
-  .art {width:55%;right:-5%}
   nav {gap:14px;font-size:14px}
   .bar .actions {gap:14px}
   .bar .btn {padding:0 12px}
@@ -183,21 +173,18 @@ small {color:var(--muted);font-size:13px}
   .stage {flex-direction:column;justify-content:center}
   .intro {width:100%;text-align:center;padding:36px 0 0}
   h1 {font-size:clamp(38px,10.5vw,56px);margin:16px 0}
-  .intro .example {font-size:17px;margin:0 0 8px}
   .intro .lead {margin:0 auto}
   .intro .actions {justify-content:center}
   .intro .actions {margin-top:18px;gap:10px}
   .intro .btn,#discover .btn,.closing .btn {height:46px;font-size:15px;padding-inline:16px}
-  .art {position:relative;right:auto;width:min(108%,460px);margin-block:0 8px}
 
 
   .hero-proof {margin-top:10px;font-size:12px}
-  .closing:after {background-size:72% auto;background-position:right bottom}
   .closing p {max-width:20em}
   h2 {font-size:clamp(25px,5.5vw,34px);margin:12px 0 14px}
   .section-sub,.copy p {font-size:15px;margin-bottom:20px}
   .day {margin-top:28px}
-  .moment canvas,.day-heading svg {width:40px;height:40px}
+  .moment .crew,.day-heading svg {width:40px;height:40px}
   .day-task,.day-heading span:last-child {gap:10px}
   .footer-grid {gap:20px}
 }
@@ -211,8 +198,8 @@ small {color:var(--muted);font-size:13px}
   .moment time {grid-area:1/1/3;align-self:stretch;text-align:center}
   .moment:not(:last-child) time:after {top:70px;height:calc(100% + 2 * var(--gutter) - 78px)}
   .moment p {grid-column:2;font-size:14px;text-align:left;padding:0}
-  .day-task {grid-column:2;font-size:14px;gap:7px;padding:13px 10px;border-radius:12px;background:linear-gradient(120deg,#eaf5ff,#effbfc)}
-  .moment canvas {width:36px;height:36px}
+  .day-task {grid-column:2;font-size:14px;gap:7px;padding:13px 10px;border-radius:12px;background:var(--mist)}
+  .moment .crew {width:36px;height:36px}
   .day-task svg {width:14px}
   .footer-brand {grid-column:1/-1}
   .footer-col {gap:0}
@@ -223,8 +210,6 @@ small {color:var(--muted);font-size:13px}
 @media(max-width:620px) {
   .closing {padding:34px 22px 110px}
   .closing p {font-size:14px}
-  .closing:before {top:81%;left:12%;width:155%}
-  .closing:after {background-size:95% auto;background-position:100% 135%}
   .closing .actions {margin-top:18px;gap:14px}
   .closing small {font-size:12px}
   .closing h2 {font-size:clamp(24px,6.8vw,32px)}
@@ -233,7 +218,6 @@ small {color:var(--muted);font-size:13px}
 @media(max-width:390px) {
   .intro .btn,.closing .btn {padding-inline:11px;gap:5px;font-size:14px}
   .intro .lead {font-size:14px}
-  .intro .example {font-size:16px}
   .bar .actions {gap:8px}
   .bar .btn {padding:0 10px}
   .kicker {font-size:12px}
@@ -244,7 +228,6 @@ small {color:var(--muted);font-size:13px}
   .intro .secondary svg {display:none}
 }
 @media(min-width:1440px) and (min-height:820px) {
-  .intro .example {font-size:22px}
   .intro .btn {height:54px;font-size:17px;padding-inline:26px}
   .intro .lead {font-size:18px}
 }
@@ -262,12 +245,11 @@ small {color:var(--muted);font-size:13px}
   .stage h1 {font-size:clamp(58px,6vh,78px)}
   .intro .lead {max-width:none}
   .intro .actions {justify-content:center}
-  .stage .explore {bottom:12px}
   h2 {font-size:40px}
   .section-sub {font-size:18px}
   .day .moment {--row:clamp(152px,15vh,200px)}
   .moment p,.moment .day-task {font-size:17px}
-  .moment canvas {width:62px;height:62px}
+  .moment .crew {width:62px;height:62px}
 }
 @media(pointer:fine) {html {overscroll-behavior:none}}
 @media(prefers-reduced-motion:reduce) {

@@ -1,0 +1,170 @@
+/* 门店标记落在屋顶上，诊断对比不遮住店面。 */
+.geo-card { border: 1px solid var(--line); box-shadow: var(--shadow) }
+.geo-grid .copy p { max-width: 23em }
+.street .radar { top: 46%; height: 34%; width: 42%; left: 29% }
+.street #geoPin { bottom: 74%; padding: 6px 12px }
+.geo-switch button { min-height: 44px }
+#geoChecks li { padding: 4px 8px; background: var(--mist); border-radius: 8px }
+#geoChecks { gap: 6px }
+[data-state=before] #geoChecks li { background: var(--amber-soft) }
+
+/* 预览和审阅建议分开，改写时保留配图和发布信息。 */
+.review {
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  background: radial-gradient(var(--edge) .6px, transparent 1px) 0 0 / 18px 18px,
+    linear-gradient(140deg, var(--mist), var(--selected));
+}
+.post-preview {
+  display: flex;
+  align-items: center;
+  gap: clamp(12px, 1.4vw, 22px);
+}
+.post-preview img {
+  width: 22%;
+  height: auto;
+  border-radius: 12px;
+}
+.advice { padding: 14px; background: var(--mist); border-radius: 12px }
+[data-phase="2"] .advice { background: var(--green-soft) }
+[data-phase="2"] #seePlans { font-weight: 600; min-height: 44px }
+.sheet .source { flex-wrap: wrap }
+
+/* 大屏逐行对齐权益。推荐只依据经营场景，不暗示销量。 */
+#pricing {
+  position: relative;
+  isolation: isolate;
+  border: 0;
+  padding-block: clamp(24px, 4vh, 60px);
+}
+#pricing::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: linear-gradient(var(--paper), var(--mist) 35% 80%, var(--paper));
+  box-shadow: 0 0 0 100vmax var(--mist);
+  clip-path: inset(0 -100vmax);
+  mask-image: linear-gradient(transparent, black 28% 78%, transparent);
+}
+#pricing .section-sub a { color: var(--action); text-decoration: underline; text-underline-offset: 4px }
+#pricing .section-sub a:hover { color: var(--pressed) }
+.plan-card { background: linear-gradient(158deg, var(--mist), var(--paper) 38%); border-radius: 20px }
+.plan-card.featured {
+  background: linear-gradient(155deg, var(--selected), var(--paper) 40%);
+  border-color: var(--brand);
+  box-shadow: 0 0 0 1px var(--brand), var(--shadow);
+}
+.plan-art {
+  position: absolute;
+  inset: 0 0 auto auto;
+  width: min(38%, 134px);
+  height: auto;
+  pointer-events: none;
+}
+.plan-head .intent {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--selected);
+}
+.featured .intent { background: var(--brand); color: var(--paper) }
+.plan-head .price { line-height: 1.25; margin: 10px 0 8px }
+.plan-head p { font-size: 14px; line-height: 1.65; padding-bottom: 16px; text-wrap: pretty }
+.perks .btn { min-height: 46px; align-self: end }
+.pricing-note .textlink { font-size: inherit; margin-left: 6px }
+.faq-list { display: grid; gap: 8px }
+.faq-list details {
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  padding-inline: clamp(16px, 2vw, 26px);
+}
+.faq-list details[open] { background: var(--mist); border-color: var(--selected) }
+.faq-list summary { min-height: 48px; font-size: 16px; padding-block: 14px }
+.faq-list p { padding-bottom: 16px; text-wrap: pretty }
+.faq-list p a { font-size: inherit }
+.ask { margin-top: 26px; width: 122px }
+.site-footer { background: var(--mist) }
+.footer-grid { gap: 24px; padding-block: 48px 34px }
+.footer-col a { display: inline-flex; align-items: center; gap: 5px; min-height: 32px }
+.footer-col a:hover { color: var(--action); text-decoration: underline; text-underline-offset: 4px }
+.footer-col .up { transform: rotate(-90deg); width: 1em }
+@media (min-width: 961px) {
+  .plan-head p span { display: none }
+}
+@media (min-width: 961px) and (max-height: 800px) {
+  #pricing { padding-block: 24px }
+  #pricing .section-sub { margin-bottom: 18px }
+  .plan-art { width: min(35%, 104px) }
+  .plan-head p { padding-bottom: 12px }
+  .pricing-note { margin-top: 12px }
+  .plan-features li+li { margin-top: 10px }
+}
+@media (max-width: 960px) {
+  #pricing { padding-block: 24px }
+  .plan-head {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    align-items: center;
+    gap: 4px 12px;
+    padding-block: 14px 10px;
+  }
+  .plan-art { position: static; width: 58px }
+  .plan-head .intent { font-size: 12px; padding: 1px 8px }
+  .plan-head .price { margin: 0; white-space: nowrap }
+  .plan-head p { grid-column: 1 / -1; padding: 4px 0 0; font-size: 13px }
+  .perks { display: grid; grid-template-columns: auto 1fr; column-gap: 14px }
+  .perks button {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 14px;
+    min-height: 44px;
+    color: var(--action);
+  }
+  .perks button::after { width: 12px; height: 12px }
+  .perks .btn { min-height: 44px; font-size: 14px; padding-inline: 10px }
+  .perks small { grid-column: 1/-1; text-align: left; font-size: 12px }
+  .perks .plan-features { grid-column: 1/-1; grid-row: 3; margin-top: 12px; padding-bottom: 0 }
+  .faq-wrap .copy { padding-right: 80px; margin-bottom: 22px }
+  .faq-wrap .ask { width: 58px; top: 0; margin: 0 }
+  .footer-col a { min-height: 44px }
+  .footer-col { gap: 0 }
+}
+@media (max-width: 660px) {
+  .geo-grid .copy p { text-wrap: pretty }
+  .street .geo-switch { left: 50%; transform: translateX(-50%); white-space: nowrap }
+  .street #geoPin { bottom: 76%; font-size: 12px; padding: 4px 10px }
+  #geoChecks li { padding: 3px 4px }
+  .post-preview img { width: 24%; border-radius: 8px }
+  .advice { padding: 10px }
+  .sheet .advice p { text-wrap: pretty }
+  #pricing .section-sub { text-wrap: balance; margin-bottom: 18px }
+  .pricing-note { margin-top: 10px }
+  .pricing-note .textlink { display: flex; width: fit-content; margin: 0 auto }
+  .faq-list summary { font-size: 15px }
+  .faq-list p { font-size: 14px }
+  .footer-grid { padding-block: 32px 20px; gap: 18px }
+  .footer-brand p { margin-top: 8px }
+  .footer-bottom { line-height: 1.8 }
+}
+@media (max-width: 420px) {
+  .plan-head { gap: 3px 8px }
+  .plan-art { width: 46px }
+  .plan-head h3 { font-size: 16px }
+  .plan-head .price { font-size: 23px }
+  .perks { column-gap: 8px }
+  .perks .btn { gap: 4px; padding-inline: 4px }
+  .faq-wrap h2 { font-size: 23px }
+  .footer-bottom small { font-size: 12px }
+}
+@media (max-width: 380px) {
+  #pricing h2 { font-size: 23px }
+  #pricing .section-sub span { display: block }
+}
+@media (max-width: 355px) {
+  .plan-art { width: 34px }
+  .plan-head .price { font-size: 21px }
+  .plan-head .price small { font-size: 11px }
+}
