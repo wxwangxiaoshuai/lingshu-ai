@@ -201,9 +201,24 @@ export interface GeoCreditPrecheckPort {
   assertSufficientPoints(tenantIdOrCtx: TenantId | TenantContext, requiredPoints: number): Promise<void>;
 }
 
-/** 云端快检真实扣费端口（用于 CLOUD_LIGHT 付费探测计量扣费；支持动态读取 pricing_meters） */
+/** 云端快检真实扣费端口（用于 CLOUD_LIGHT 付费探测计量扣费；支持动态读取 pricing_meters 与执行前 Hold） */
 export interface GeoCreditDeductPort {
   estimateCloudProbePoints?(ctx: TenantContext, keywordCount: number): Promise<number>;
+  /** 执行前真实预冻结（PLATFORM_ABSORBED 时返回 holdId: null） */
+  reserveCloudProbeHold?(
+    ctx: TenantContext,
+    input: { readonly keywordCount: number; readonly idempotencyKey: string },
+  ): Promise<{ readonly holdId: string | null; readonly estimatedPoints: number }>;
+  /** 按实际成功搜索词数结算 Hold（幂等由 holdId 保证） */
+  settleCloudProbeHold?(
+    ctx: TenantContext,
+    input: { readonly holdId: string; readonly keywordCount: number },
+  ): Promise<void>;
+  /** 0 词结果或异常时强制释放 Hold（底层传 forceCancel: true） */
+  releaseCloudProbeHold?(
+    ctx: TenantContext,
+    input: { readonly holdId: string; readonly reason: string },
+  ): Promise<void>;
   chargeCloudProbePoints(
     ctx: TenantContext,
     input: { readonly points?: number; readonly idempotencyKey: string; readonly keywordCount: number },

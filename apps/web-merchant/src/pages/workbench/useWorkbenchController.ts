@@ -1243,9 +1243,14 @@ export function useWorkbenchController(opts: {
           (err as { status?: number } | null)?.status;
         if (status === 409) {
           resolvedApprovalsRef.current.add(input.approvalId);
+          void onRefreshBadgeRef.current();
           if (activeSessionIdRef.current) {
             void refreshSessionDetail(activeSessionIdRef.current);
           }
+          return {
+            preferenceCreatedId: null,
+            conflictSynced: true,
+          };
         }
         throw err;
       } finally {

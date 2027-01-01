@@ -160,11 +160,12 @@ function HitlApprovalCardInner({
   const [autoApproveFuture, setAutoApproveFuture] = useState(false);
   const [rejectReason, setRejectReason] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [conflictSyncing, setConflictSyncing] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [complianceHits, setComplianceHits] = useState<readonly string[]>([]);
 
   const viewMode: HitlCardViewMode = effectiveResolved ? 'converged' : mode;
-  const isActionDisabled = readonlyMode || !canDecide || desktopOffline || submitting;
+  const isActionDisabled = readonlyMode || !canDecide || desktopOffline || submitting || conflictSyncing;
   const isL2 = level === 'L2_INLINE_CONFIRM';
   const actionSize = plain ? 'md' : 'sm';
   const cancelVariant = 'secondary';
@@ -188,8 +189,14 @@ function HitlApprovalCardInner({
         ...(decision === 'REJECTED' && rejectReason.trim() ? { reason: rejectReason.trim() } : {}),
         ...(isL2 && allowAutoApproveOverride && autoApproveFuture ? { autoApproveFuture: true } : {}),
         idempotencyKey: makeDecisionKey(approvalId, decision),
-      })) as { readonly preferenceCreatedId?: string | null } | undefined;
+      })) as { readonly preferenceCreatedId?: string | null; readonly conflictSynced?: boolean } | undefined;
 
+      if (result?.conflictSynced) {
+        setErrorMessage(null);
+        setMode('preview');
+        setConflictSyncing(true);
+        return;
+      }
       if (result?.preferenceCreatedId) {
         setPreferenceCreatedId(result.preferenceCreatedId);
       }
@@ -292,11 +299,11 @@ function HitlApprovalCardInner({
           <>
             {plain ? <span className="ops-budget">{budgetLabel(level, estimatedCreditPoints)}</span> : null}
             {editableFields.length > 0 ? (
-              <Button type="button" variant="link" className={plain ? undefined : 'mr-auto'} size={actionSize} disabled={submitting} onClick={() => setMode('editing')}>
+              <Button type="button" variant="link" className={plain ? undefined : 'mr-auto'} size={actionSize} disabled={submitting || conflictSyncing} onClick={() => setMode('editing')}>
                 {copy.edit}
               </Button>
             ) : null}
-            <Button type="button" variant="secondary" size={actionSize} disabled={submitting} onClick={() => setMode('rejecting')}>
+            <Button type="button" variant="secondary" size={actionSize} disabled={submitting || conflictSyncing} onClick={() => setMode('rejecting')}>
               {copy.reject}
             </Button>
             <Button
@@ -335,7 +342,7 @@ function HitlApprovalCardInner({
               type="button"
               variant={plain ? 'primary' : 'danger-outline'}
               size={actionSize}
-              disabled={readonlyMode || !canDecide || submitting}
+              disabled={readonlyMode || !canDecide || submitting || conflictSyncing}
               onClick={() => void submitDecision('REJECTED')}
             >
               {submitting ? '驳回中…' : copy.confirmReject}
@@ -488,6 +495,7 @@ function HitlApprovalCardInner({
       {isL2 && allowAutoApproveOverride && viewMode === 'preview' && canDecide && !readonlyMode ? (
         <Checkbox
           checked={autoApproveFuture}
+          disabled={isActionDisabled}
           onCheckedChange={(v) => setAutoApproveFuture(v === true)}
           label="同类低风险操作今后自动执行（可随时在审批中心撤回）"
         />
@@ -524,6 +532,16 @@ function HitlApprovalCardInner({
               ? '提交前将重新检查修改后的内容'
               : '已完成发布前合规检查'}
         </p>
+      ) : null}
+
+      {conflictSyncing ? (
+        <div
+          role="status"
+          aria-live="polite"
+          className="rounded-md border border-hairline bg-surface-subtle px-3 py-2 text-label text-content-muted"
+        >
+          该审批已被其他成员处理，正在同步最新状态…
+        </div>
       ) : null}
 
       {errorMessage ? (

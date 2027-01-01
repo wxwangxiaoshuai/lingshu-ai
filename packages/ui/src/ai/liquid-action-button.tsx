@@ -38,7 +38,7 @@ export interface LiquidActionHostAdapter {
   >;
   readonly onHitlDecide?: (
     input: Extract<LiquidActionSpec, { kind: 'HITL_DECISION' }>,
-  ) => Promise<{ readonly preferenceCreatedId?: string | null }>;
+  ) => Promise<{ readonly preferenceCreatedId?: string | null; readonly conflictSynced?: boolean }>;
   readonly canDecide?: boolean;
   /** 925 R2-P2-1：宿主按 content.generate 权限注入，控制情报卡写动作按钮可用态 */
   readonly canGenerate?: boolean;

@@ -21,6 +21,7 @@ import {
   type TenantTx,
 } from '@lingshu/db';
 import {
+  createViralCreditGateAdapter,
   createViralDraftService,
   createViralPublishService,
   createViralRadarService,
@@ -55,12 +56,7 @@ export function createViralModule(deps: CreateViralModuleDeps) {
 
   const coreDeps: ViralCoreDeps = {
     db: deps.db,
-    creditGate: {
-      async getSpendablePoints(ctx: TenantContext): Promise<number> {
-        const summary = await deps.creditQueryPort.getAccountSummary(ctx);
-        return summary.signedNetAvailablePoints;
-      },
-    },
+    creditGate: createViralCreditGateAdapter(deps.creditQueryPort),
     compliance: {
       async checkFields(ctx, fields) {
         const res = await deps.complianceGuard.checkFields(ctx, {

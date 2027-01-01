@@ -94,7 +94,7 @@ export function createGeoSyndicateService(deps: GeoSyndicateServiceDeps) {
       const idemKey = input.idempotencyKey ?? `geo_draft:${ctx.tenantId}:${input.keywordId}:${input.channel}:${Date.now()}`;
 
       if (sub.planCode !== 'TRIAL' && deps.creditPrecheck) {
-        await deps.creditPrecheck.assertSufficientPoints(ctx.tenantId, SYNDICATE_DRAFT_POINTS);
+        await deps.creditPrecheck.assertSufficientPoints(ctx, SYNDICATE_DRAFT_POINTS);
       }
 
       const existing = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>

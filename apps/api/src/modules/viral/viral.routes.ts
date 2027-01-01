@@ -155,7 +155,9 @@ export function registerMerchantViralRoutes(app: FastifyInstance, deps: Merchant
     { preHandler: [guards.requireMerchantAuth({ permission: 'content.generate', isWriteAction: true })] },
     async (req) => {
       const taskId = ViralTaskIdSchema.parse((req.params as { id: string }).id);
-      const task = await viral.draftService.retryDeconstructTask(req.tenantContext!, taskId);
+      const rawIdem = req.headers['idempotency-key'];
+      const idempotencyKey = typeof rawIdem === 'string' && rawIdem.trim() ? rawIdem.trim() : undefined;
+      const task = await viral.draftService.retryDeconstructTask(req.tenantContext!, taskId, { idempotencyKey });
       return ApiResult.ok(task, req.traceId);
     },
   );

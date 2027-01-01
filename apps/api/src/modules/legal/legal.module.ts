@@ -59,6 +59,7 @@ export function createLegalApiModule(deps: LegalApiModuleDeps) {
   const authorityService = createLegalAuthorityService({
     invoker: platformInvoker,
     kbFallback: deps.kbFallback,
+    creditQuery: deps.creditQuery,
   });
 
   const counterpartyService = createCounterpartyRiskService({

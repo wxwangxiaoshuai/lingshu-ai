@@ -187,11 +187,15 @@ export function createPgFieldGuard(deps:{db:LingShuDb;redis:RedisHandle['client'
   return guardService;
 }
 
-/** 云端快检动态计量适配器（真实读取 pricing_meters.geo.probe，支持改价、套餐折扣与 PLATFORM_ABSORBED） */
+/** 云端快检动态计量适配器（真实读取 pricing_meters.geo.probe，支持改价、套餐折扣、执行前 Hold 与 PLATFORM_ABSORBED） */
 export function createGeoMeteringCreditAdapter(deps: {
   readonly pricingService: Pick<PricingService, 'getActiveMeterByKey'>;
-  readonly meteringService: Pick<MeteringService, 'meterAndConsume'>;
+  readonly meteringService: Pick<MeteringService, 'meterAndConsume'> &
+    Partial<Pick<MeteringService, 'estimateAndHold' | 'settleCommit' | 'releaseHold'>>;
 }): GeoCreditDeductPort {
+  const hasHoldCapability = Boolean(
+    deps.meteringService.estimateAndHold && deps.meteringService.settleCommit && deps.meteringService.releaseHold,
+  );
   return {
     async estimateCloudProbePoints(ctx, keywordCount) {
       if (keywordCount <= 0) return 0;
@@ -205,6 +209,37 @@ export function createGeoMeteringCreditAdapter(deps: {
       });
       return calc.points;
     },
+    ...(hasHoldCapability
+      ? {
+          async reserveCloudProbeHold(ctx: TenantContext, input: { readonly keywordCount: number; readonly idempotencyKey: string }) {
+            if (input.keywordCount <= 0) return { holdId: null, estimatedPoints: 0 };
+            const rule = await deps.pricingService.getActiveMeterByKey('geo.probe');
+            if (rule.chargeConfig.strategy === 'PLATFORM_ABSORBED') {
+              return { holdId: null, estimatedPoints: 0 };
+            }
+            const held = await deps.meteringService.estimateAndHold!(ctx, {
+              meterKey: 'geo.probe',
+              estimatedUsage: { mode: 'FLAT_UNIT', quantity: input.keywordCount },
+              idempotencyKey: input.idempotencyKey,
+              bizRefId: input.idempotencyKey,
+            });
+            return { holdId: held.holdId, estimatedPoints: held.estimatedPoints };
+          },
+          async settleCloudProbeHold(ctx: TenantContext, input: { readonly holdId: string; readonly keywordCount: number }) {
+            await deps.meteringService.settleCommit!(ctx, {
+              holdId: input.holdId as import('@lingshu/shared').HoldId,
+              actualUsage: { mode: 'FLAT_UNIT', quantity: input.keywordCount },
+            });
+          },
+          async releaseCloudProbeHold(ctx: TenantContext, input: { readonly holdId: string; readonly reason: string }) {
+            await deps.meteringService.releaseHold!(ctx, {
+              holdId: input.holdId as import('@lingshu/shared').HoldId,
+              failureReason: input.reason,
+              forceCancel: true,
+            });
+          },
+        }
+      : {}),
     async chargeCloudProbePoints(ctx, input) {
       if (input.keywordCount <= 0) return;
       const rule = await deps.pricingService.getActiveMeterByKey('geo.probe');

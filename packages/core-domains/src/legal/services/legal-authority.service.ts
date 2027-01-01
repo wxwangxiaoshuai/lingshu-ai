@@ -2,6 +2,8 @@ import type {
   TenantContext,
   VerifiedLegalCitation,
 } from '@lingshu/shared';
+import type { CreditQueryPort } from '../../credit/credit-query.port.js';
+import { assertLegalPrecheckCredits } from '../domain/credit-precheck.js';
 import type {
   LegalOfficialKbFallbackPort,
   PlatformConnectorInvokerPort,
@@ -44,6 +46,7 @@ function extractRawItems(data: unknown): RawPkulawItem[] {
 export function createLegalAuthorityService(deps: {
   readonly invoker: PlatformConnectorInvokerPort;
   readonly kbFallback?: LegalOfficialKbFallbackPort;
+  readonly creditQuery?: Pick<CreditQueryPort, 'getSpendableSummary'>;
 }) {
   async function invokePkulaw(
     ctx: TenantContext,
@@ -52,6 +55,9 @@ export function createLegalAuthorityService(deps: {
     badgePrefix: '法' | '案' | '罚',
     args: Record<string, unknown>,
   ): Promise<LegalAuthoritySearchResult> {
+    // 逾额预校验最前置：早于平台连接器凭据解析与外部 MCP 调用
+    await assertLegalPrecheckCredits(deps.creditQuery, ctx, 1);
+
     const res = await deps.invoker.invoke<unknown>({
       tenantId: ctx.tenantId,
       userId: ctx.userId,

@@ -378,6 +378,28 @@ export function createViralBenchmarkSweepExecutor(deps: {
 }
 
 /**
+ * 追爆中心统一只读积分余额门禁适配器（apps/api 与 apps/agent-worker 共享）：
+ * 强制走 getSpendableSummary，同时校验账户 FROZEN 状态与退款暂停桶净额。
+ */
+export function createViralCreditGateAdapter(
+  creditQueryPort: Pick<import('../credit/credit-query.port.js').CreditQueryPort, 'getSpendableSummary'>,
+): import('./ports.js').ViralCreditGatePort {
+  return {
+    async getSpendablePoints(ctx) {
+      const spendable = await creditQueryPort.getSpendableSummary(ctx);
+      if (spendable.status === 'FROZEN') {
+        throw AppError.of({
+          code: 'CREDIT_ACCOUNT_FROZEN',
+          httpStatus: 403,
+          message: '当前积分账户已冻结，暂不可消耗积分',
+        });
+      }
+      return spendable.spendableNetAvailablePoints;
+    },
+  };
+}
+
+/**
  * 931/900 追爆中心统一计量结算适配器（apps/api 与 apps/agent-worker 共享，消除重复手写）：
  * 实时读取 pricing_meters，支持改价、套餐折扣、真实 COGS 记录与 PLATFORM_ABSORBED 0 分跳过 Hold。
  */

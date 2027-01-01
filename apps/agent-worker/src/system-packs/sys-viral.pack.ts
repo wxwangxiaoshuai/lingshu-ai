@@ -205,6 +205,7 @@ export function createSysViralPack(deps: SysViralPackDeps = {}): SystemCapabilit
       taskId: ViralTaskIdSchema,
     }),
     requiredPermission: 'content.publish',
+    delegatable: true,
     isReadOnly: false,
     isWriteExternal: true,
     recoveryPolicy: 'MANUAL_RECONCILE',

@@ -1727,7 +1727,11 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
           contractReviewService: createContractReviewService({
             db: dbPool.db,
             redis: redisGeneral.client,
-            authorityService: createLegalAuthorityService({ invoker, kbFallback: legalKbFallback }),
+            authorityService: createLegalAuthorityService({
+              invoker,
+              kbFallback: legalKbFallback,
+              creditQuery: creditQueryPort,
+            }),
             counterpartyService: createCounterpartyRiskService({
               db: dbPool.db,
               invoker,
@@ -1820,7 +1824,7 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
         const service = createContractReviewService({
           db: dbPool.db,
           redis: redisGeneral.client,
-          authorityService: createLegalAuthorityService({ invoker }),
+          authorityService: createLegalAuthorityService({ invoker, creditQuery: creditQueryPort }),
           counterpartyService: createCounterpartyRiskService({ db: dbPool.db, invoker, creditQuery: creditQueryPort }),
           creditQuery: creditQueryPort,
           playbookQuery: createLegalPlaybookService({ db: dbPool.db }),

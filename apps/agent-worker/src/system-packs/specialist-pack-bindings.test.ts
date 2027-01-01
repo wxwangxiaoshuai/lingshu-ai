@@ -245,5 +245,8 @@ describe('907 真实 18 原生能力包按岗声明式装配与强只读/子能�
         ).toBeDefined();
       }
     }
+    const viralPublishTool = allToolsByName.get('viral_submit_or_publish');
+    expect(viralPublishTool?.requiredPermission).toBe('content.publish');
+    expect(viralPublishTool?.delegatable).toBe(true);
   });
 });

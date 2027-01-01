@@ -69,6 +69,9 @@ export function createContractDiffService(deps: {
         readonly idempotencyKey: string;
       },
     ) {
+      // 最前置只读积分余额预检（必须早于任何 COS 原件下载与文档解析）
+      await assertLegalPrecheckCredits(deps.creditQuery, ctx, 1);
+
       let v1Lines: string[] = [];
       let v1SourceMode: 'UPLOAD' | 'CLEAN_SNAPSHOT' | 'ORIGINAL' = input.v1SourceMode ?? 'UPLOAD';
       let title = input.title?.trim() || '合同终版防篡改比对';
@@ -97,9 +100,6 @@ export function createContractDiffService(deps: {
         const parsed = await parseContractBuffer({ fileFormat: inferredFormat, buffer: dl.buffer });
         v1Lines = parsed.clauses.map((c) => c.text);
       }
-
-      // 最前置只读积分余额预检
-      await assertLegalPrecheckCredits(deps.creditQuery, ctx, 1);
 
       const diffId = IdFactory.legalContractDiff();
       const row = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>

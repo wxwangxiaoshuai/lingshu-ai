@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   BusinessProfileUpdateCard,
@@ -208,5 +208,45 @@ describe('工作台系统写操作与双层记忆 A2UI 业务卡', () => {
       );
       expect(container.querySelector('.text-success')).toBeNull();
     }
+  });
+
+  it('HitlApprovalCard 收到 409 conflictSynced 时不渲染红错，展示中性同步提示并禁用按钮，待快照回流自动收敛', async () => {
+    const host = createMockHost({
+      onHitlDecide: vi.fn().mockResolvedValue({ preferenceCreatedId: null, conflictSynced: true }),
+    });
+    const { container, rerender } = render(
+      <LiquidActionProvider adapter={host} surfaceId="sfc_hitl_409" catalogId="lingshu.business">
+        <HitlApprovalCard
+          approvalId="hitl_409_01"
+          level="L2_INLINE_CONFIRM"
+          title="对外发布稿件"
+          summary="发布门店活动稿"
+        />
+      </LiquidActionProvider>,
+    );
+
+    const approveBtn = screen.getByRole('button', { name: '确认执行' });
+    fireEvent.click(approveBtn);
+
+    await waitFor(() => {
+      expect(screen.getByText('该审批已被其他成员处理，正在同步最新状态…')).toBeTruthy();
+    });
+    expect(container.querySelector('.bg-danger-subtle')).toBeNull();
+    expect((screen.getByRole('button', { name: '确认执行' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: '驳回' }) as HTMLButtonElement).disabled).toBe(true);
+
+    rerender(
+      <LiquidActionProvider adapter={host} surfaceId="sfc_hitl_409" catalogId="lingshu.business">
+        <HitlApprovalCard
+          approvalId="hitl_409_01"
+          level="L2_INLINE_CONFIRM"
+          title="对外发布稿件"
+          summary="发布门店活动稿"
+          resolvedState={{ status: 'APPROVED', decidedAt: '2027-01-01T08:00:00.000Z' }}
+        />
+      </LiquidActionProvider>,
+    );
+    expect(screen.queryByText('该审批已被其他成员处理，正在同步最新状态…')).toBeNull();
+    expect(screen.getByText('已批准')).toBeTruthy();
   });
 });
